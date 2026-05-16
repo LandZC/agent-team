@@ -1,0 +1,19 @@
+{
+  "name": "@agentic-os/desktop",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsup src/index.ts --format esm --dts",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@agentic-os/core": "file:../core"
+  },
+  "devDependencies": {
+    "tsup": "^8.0.0",
+    "typescript": "^5.5.0"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "agentic-os",
+  "owner": "architect",
+  "description": "基于 Pi SDK 的多 Agent 协作系统，支持 CLI 和 Desktop 双界面",
+  "keywords": [
+    "multi-agent",
+    "orchestration",
+    "pi-sdk",
+    "cli",
+    "desktop",
+    "tauri",
+    "typescript"
+  ],
+  "dependencies": [],
+  "includeDirs": []
+}

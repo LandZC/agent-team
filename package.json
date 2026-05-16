@@ -1,0 +1,19 @@
+{
+  "name": "agentic-os",
+  "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces",
+    "check": "npm run check --workspaces",
+    "test": "npm run test --workspaces",
+    "dev": "npm run dev --workspace=@agentic-os/cli"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "devDependencies": {
+    "tsx": "^4.22.0"
+  }
+}

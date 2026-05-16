@@ -1,0 +1,23 @@
+{
+  "name": "@agentic-os/cli",
+  "version": "0.1.0",
+  "type": "module",
+  "bin": {
+    "agentic-os": "dist/index.js"
+  },
+  "scripts": {
+    "build": "tsup src/index.ts --format esm --outDir dist --external @earendil-works/pi-agent-core --external @earendil-works/pi-ai --external @earendil-works/pi-coding-agent --external @anthropic-ai/sdk --external @agentic-os/core",
+    "dev": "tsx src/index.ts",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@agentic-os/core": "file:../core",
+    "@earendil-works/pi-coding-agent": "latest"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsup": "^8.0.0",
+    "tsx": "^4.0.0",
+    "typescript": "^5.5.0"
+  }
+}

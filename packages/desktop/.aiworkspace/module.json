@@ -1,0 +1,14 @@
+{
+  "name": "agentic-os-desktop",
+  "owner": "architect",
+  "description": "Desktop GUI 层：Tauri 封装，Web UI 前端（Phase 2）",
+  "keywords": [
+    "desktop",
+    "tauri",
+    "gui",
+    "web-ui"
+  ],
+  "dependencies": [
+    "agentic-os-core"
+  ]
+}

@@ -1,0 +1,67 @@
+# agentic-os 默认配置
+
+[llm]
+# LLM 提供商配置
+provider = "anthropic"
+model = "claude-sonnet-4-20250514"
+# api_key = "sk-..."  # 通过环境变量 ANTHROPIC_API_KEY 设置
+
+[llm.fallback]
+provider = "openai"
+model = "gpt-4o"
+# api_key = "sk-..."  # 通过环境变量 OPENAI_API_KEY 设置
+
+[workspace]
+# Agent 能力定义目录
+path = "./workspace"
+
+[project]
+# 项目根目录（默认为当前工作目录）
+# path = "."
+
+[orchestration]
+# 最大并行任务数
+max_concurrency = 4
+
+# 单任务超时时间（秒）
+task_timeout = 300
+
+# 编排请求超时时间（秒）
+request_timeout = 600
+
+[agent.defaults]
+# Agent 默认参数
+max_turns = 50
+max_tokens = 8192
+temperature = 0.7
+
+[agent.secretary]
+# 秘书 Agent 配置
+model = "claude-sonnet-4-20250514"
+max_turns = 100
+
+[agent.architect]
+# 架构师 Agent 配置
+model = "claude-sonnet-4-20250514"
+
+[agent.hr]
+# HR Agent 配置
+model = "claude-sonnet-4-20250514"
+
+[agent.auditor]
+# 评审官 Agent 配置
+model = "claude-sonnet-4-20250514"
+
+[logging]
+# 日志级别：debug, info, warn, error
+level = "info"
+
+# 日志输出目录
+# dir = "./logs"
+
+[session]
+# 会话持久化目录
+storage_path = "./.sessions"
+
+# 会话历史保留天数
+retention_days = 30

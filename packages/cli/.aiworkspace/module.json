@@ -1,0 +1,13 @@
+{
+  "name": "agentic-os-cli",
+  "owner": "architect",
+  "description": "CLI 界面层：TUI 交互、斜杠命令、用户输入输出",
+  "keywords": [
+    "cli",
+    "tui",
+    "interface"
+  ],
+  "dependencies": [
+    "agentic-os-core"
+  ]
+}

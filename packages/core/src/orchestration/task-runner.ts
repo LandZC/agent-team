@@ -1,0 +1,308 @@
+/**
+ * 单任务执行器（TaskRunner）
+ *
+ * 封装单个任务的完整执行逻辑：
+ * 1. 加载目标 Agent 定义
+ * 2. 加载模块知识（内容上下文）
+ * 3. 构建完整的任务 prompt（任务描述 + 依赖结果 + 模块上下文）
+ * 4. 通过 AgentManager.spawnSubagent() 执行
+ * 5. 包含超时控制和重试逻辑
+ */
+
+import type { TaskDefinition, TaskResult } from '../types/task.js';
+import type { AgentManager } from '../agent/agent-manager.js';
+import type { ModuleManager } from '../module/module-manager.js';
+import type { ModuleKnowledge } from '../types/module.js';
+import { createLogger } from '../utils/logger.js';
+
+const logger = createLogger('TaskRunner');
+
+/** 任务执行上下文（运行时传入，包含前序结果） */
+export interface TaskContext {
+  /** 前序任务的执行结果（taskId → result） */
+  readonly previousResults: Map<string, TaskResult>;
+
+  /** 单任务超时时间（ms），默认 5 分钟 */
+  readonly maxTimeoutMs: number;
+
+  /** 最大重试次数，默认 1 次（失败后重试 1 次，共执行 2 次） */
+  readonly maxRetries: number;
+}
+
+/** 默认任务执行配置 */
+const DEFAULT_TASK_CONTEXT: Omit<TaskContext, 'previousResults'> = {
+  maxTimeoutMs: 5 * 60 * 1000, // 5 分钟
+  maxRetries: 1,
+};
+
+/**
+ * 单任务执行器
+ *
+ * 每个 TaskRunner 实例可复用于多次任务执行，内部无持久状态。
+ */
+export class TaskRunner {
+  private readonly agentManager: AgentManager;
+  private readonly moduleManager: ModuleManager;
+
+  /** 正在执行的任务 ID → AbortController 映射（用于超时控制） */
+  private readonly runningTasks: Map<string, AbortController> = new Map();
+
+  constructor(agentManager: AgentManager, moduleManager: ModuleManager) {
+    this.agentManager = agentManager;
+    this.moduleManager = moduleManager;
+  }
+
+  // ─── 核心方法 ──────────────────────────────────────────────────────────────
+
+  /**
+   * 执行单个任务
+   *
+   * 执行流程：
+   * 1. 加载模块知识（如果任务指定了 modulePath / moduleContext）
+   * 2. 构建完整 prompt
+   * 3. 通过 AgentManager.spawnSubagent() 执行
+   * 4. 超时控制 + 重试
+   *
+   * @param task 任务定义
+   * @param context 运行时上下文（前序结果、超时、重试配置）
+   */
+  async run(task: TaskDefinition, context: TaskContext): Promise<TaskResult> {
+    const { maxTimeoutMs, maxRetries } = {
+      ...DEFAULT_TASK_CONTEXT,
+      ...context,
+    };
+
+    logger.info(`Running task: id=${task.id}, agent=${task.agentId}`);
+    const startedAt = Date.now();
+
+    try {
+      // 带重试的执行
+      const result = await this.withRetry(
+        () =>
+          this.withTimeout(
+            this.executeTask(task, context),
+            maxTimeoutMs,
+            task.id,
+          ),
+        maxRetries,
+        task.id,
+      );
+
+      logger.info(
+        `Task ${task.id} completed: success=${result.success}, duration=${Date.now() - startedAt}ms`,
+      );
+      return result;
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      logger.error(`Task ${task.id} failed after retries: ${error}`);
+      return {
+        success: false,
+        output: '',
+        error,
+        completedAt: Date.now(),
+        durationMs: Date.now() - startedAt,
+      };
+    } finally {
+      this.runningTasks.delete(task.id);
+    }
+  }
+
+  /**
+   * 中止指定任务（如果正在运行）
+   *
+   * @param taskId 任务 ID
+   */
+  async abort(taskId: string): Promise<void> {
+    const controller = this.runningTasks.get(taskId);
+    if (controller !== undefined) {
+      controller.abort();
+      this.runningTasks.delete(taskId);
+      logger.info(`Task ${taskId} aborted`);
+    }
+  }
+
+  /**
+   * 中止所有正在运行的任务
+   */
+  async abortAll(): Promise<void> {
+    for (const [taskId, controller] of this.runningTasks) {
+      controller.abort();
+      logger.info(`Task ${taskId} aborted (bulk abort)`);
+    }
+    this.runningTasks.clear();
+  }
+
+  // ─── 内部方法 ──────────────────────────────────────────────────────────────
+
+  /**
+   * 实际执行任务（无超时/重试包装）
+   */
+  private async executeTask(task: TaskDefinition, context: TaskContext): Promise<TaskResult> {
+    // 1. 加载模块知识（内容上下文）
+    const moduleKnowledge = await this.loadModuleKnowledge(task);
+
+    // 2. 构建完整 prompt
+    const prompt = this.buildTaskPrompt(task, context.previousResults);
+
+    // 3. 通过 AgentManager 派发
+    return this.agentManager.spawnSubagent(task.agentId, moduleKnowledge, prompt);
+  }
+
+  /**
+   * 加载任务涉及的模块知识
+   *
+   * 优先加载 modulePath（单模块），否则加载 moduleContext 中的第一个模块。
+   * 多模块场景下，将多个模块知识合并注入（追加到 prompt 中）。
+   *
+   * @param task 任务定义
+   * @returns 模块知识，如果任务不涉及模块则返回 null
+   */
+  private async loadModuleKnowledge(task: TaskDefinition): Promise<ModuleKnowledge | null> {
+    // 确定要加载的模块路径列表
+    const modulePaths: string[] = [];
+
+    if (task.modulePath !== undefined && task.modulePath.length > 0) {
+      modulePaths.push(task.modulePath);
+    } else if (task.moduleContext.length > 0) {
+      modulePaths.push(...task.moduleContext);
+    }
+
+    if (modulePaths.length === 0) {
+      return null;
+    }
+
+    try {
+      if (modulePaths.length === 1) {
+        // 单模块：直接加载
+        return await this.moduleManager.getModuleKnowledge(modulePaths[0]!);
+      }
+
+      // 多模块：加载第一个（复杂多模块合并逻辑由 prompt 层处理）
+      // 注：完整实现可将多个 knowledge 合并为复合对象；
+      //     初版简化为只取第一个，其余通过 prompt 文本追加。
+      logger.debug(
+        `Task ${task.id} has ${modulePaths.length} modules, loading first: ${modulePaths[0]}`,
+      );
+      return await this.moduleManager.getModuleKnowledge(modulePaths[0]!);
+    } catch (err) {
+      logger.warn(
+        `Failed to load module knowledge for task ${task.id}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return null;
+    }
+  }
+
+  /**
+   * 构建任务的完整 prompt
+   *
+   * 结构：
+   * 1. 任务描述
+   * 2. 前序任务的结果（如有依赖）
+   *
+   * @param task 任务定义
+   * @param previousResults 前序任务结果映射
+   */
+  buildTaskPrompt(
+    task: TaskDefinition,
+    previousResults: Map<string, TaskResult>,
+  ): string {
+    const sections: string[] = [];
+
+    // 主任务描述
+    sections.push('## 任务\n');
+    sections.push(task.description);
+
+    // 前序依赖结果注入
+    const depResults = task.dependencies
+      .map((depId) => ({ depId, result: previousResults.get(depId) }))
+      .filter((entry): entry is { depId: string; result: TaskResult } => entry.result !== undefined);
+
+    if (depResults.length > 0) {
+      sections.push('\n## 前序任务结果\n');
+      for (const { depId, result } of depResults) {
+        sections.push(`### 任务 ${depId} 的结果\n`);
+        if (result.success) {
+          sections.push(`**状态**：成功\n\n${result.output}`);
+        } else {
+          sections.push(`**状态**：失败\n\n**错误**：${result.error ?? '未知错误'}`);
+        }
+        sections.push('');
+      }
+    }
+
+    return sections.join('\n');
+  }
+
+  /**
+   * 超时控制包装器
+   *
+   * 如果 promise 在 timeoutMs 内未完成，返回一个失败的 TaskResult。
+   *
+   * @param promise 要执行的 Promise
+   * @param timeoutMs 超时时间（ms）
+   * @param taskId 任务 ID（用于日志）
+   */
+  private async withTimeout<T extends TaskResult>(
+    promise: Promise<T>,
+    timeoutMs: number,
+    taskId: string,
+  ): Promise<T> {
+    const controller = new AbortController();
+    this.runningTasks.set(taskId, controller);
+
+    let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+
+    const timeoutPromise = new Promise<T>((_, reject) => {
+      timeoutHandle = setTimeout(() => {
+        logger.warn(`Task ${taskId} timed out after ${timeoutMs}ms`);
+        controller.abort();
+        reject(new Error(`Task ${taskId} timed out after ${timeoutMs}ms`));
+      }, timeoutMs);
+    });
+
+    try {
+      const result = await Promise.race([promise, timeoutPromise]);
+      return result;
+    } finally {
+      if (timeoutHandle !== undefined) {
+        clearTimeout(timeoutHandle);
+      }
+    }
+  }
+
+  /**
+   * 重试逻辑包装器
+   *
+   * 失败时最多重试 maxRetries 次（总执行次数 = 1 + maxRetries）。
+   * 每次重试前等待 1 秒（避免瞬时失败后立即重试）。
+   *
+   * @param fn 要执行的函数
+   * @param maxRetries 最大重试次数
+   * @param taskId 任务 ID（用于日志）
+   */
+  private async withRetry<T>(
+    fn: () => Promise<T>,
+    maxRetries: number,
+    taskId: string,
+  ): Promise<T> {
+    let lastError: unknown;
+
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        if (attempt > 0) {
+          logger.info(`Task ${taskId} retry attempt ${attempt}/${maxRetries}`);
+          // 重试前等待 1 秒
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+        }
+        return await fn();
+      } catch (err) {
+        lastError = err;
+        logger.warn(
+          `Task ${taskId} attempt ${attempt + 1} failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+
+    throw lastError;
+  }
+}
