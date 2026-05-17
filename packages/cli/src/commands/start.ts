@@ -2,37 +2,190 @@
  * start 命令 — 启动交互式模式
  *
  * 通过 readline 接受用户输入，将任务提交给 Orchestrator 执行，
- * 打印结果后循环等待下一条指令，输入 exit/quit 退出。
+ * 打印结果后循环等待下一条指令，支持斜杠命令。
+ *
+ * 斜杠命令：
+ *   /agents [list|status|remove]  — Agent 管理
+ *   /sessions [list|get]          — 会话管理
+ *   /status                       — 编排引擎状态
+ *   /help                         — 帮助
+ *   /quit / /exit                 — 退出
  */
 
 import * as readline from 'node:readline';
 import type { AgenticOsInstance } from '@agentic-os/core';
+import { agentsCommand } from './agents.js';
+import { sessionsCommand } from './sessions.js';
+import { statusCommand } from './status.js';
+import { renderTitleBox, renderSectionHeader } from '../tui/layout.js';
 
 /** CLI 选项（透传自入口解析结果） */
 export interface StartOptions {
   projectRoot?: string;
   model?: string;
   provider?: string;
+  /** 恢复的 session ID（--resume） */
+  resumeSessionId?: string;
+  /** 非交互模式的初始提示（-p / --prompt） */
+  initialPrompt?: string;
 }
+
+// ─── 斜杠命令注册表 ─────────────────────────────────────────────────────────
+
+/** 斜杠命令处理器签名 */
+type SlashHandler = (
+  agenticOs: AgenticOsInstance,
+  args: string[],
+  rl: readline.Interface,
+) => Promise<boolean>; // 返回 true 表示继续，false 表示退出
+
+/** 已注册的斜杠命令 */
+const SLASH_COMMANDS: Record<string, SlashHandler> = {
+  agents: async (app, args) => {
+    await agentsCommand(app, args);
+    return true;
+  },
+
+  sessions: async (app, args) => {
+    await sessionsCommand(app, args);
+    return true;
+  },
+
+  status: async (app) => {
+    await statusCommand(app);
+    return true;
+  },
+
+  help: async (_app, _args, rl) => {
+    printSlashHelp(rl);
+    return true;
+  },
+
+  quit: async () => false,
+  exit: async () => false,
+  q: async () => false,
+};
+
+// ─── 帮助文本 ───────────────────────────────────────────────────────────────
+
+function printSlashHelp(_rl: readline.Interface): void {
+  console.log('');
+  console.log(renderSectionHeader('可用命令', 'single'));
+  console.log('');
+  console.log('  斜杠命令（在 task> 提示符下输入）：');
+  console.log('');
+  console.log('  /agents list              列出所有已注册的 Agent');
+  console.log('  /agents status [id]       查看 Agent 详细状态');
+  console.log('  /agents remove <id>       从注册表注销 Agent');
+  console.log('');
+  console.log('  /sessions                 列出最近会话记录');
+  console.log('  /sessions --agent <id>    过滤指定 Agent 的会话');
+  console.log('  /sessions get <sid>       查看单个会话详情');
+  console.log('');
+  console.log('  /status                   查看编排引擎状态');
+  console.log('  /help                     显示此帮助');
+  console.log('  /quit / /exit             退出交互式模式');
+  console.log('');
+  console.log('  普通任务（直接输入）：');
+  console.log('  <任意文本>                提交给编排引擎执行');
+  console.log('');
+}
+
+// ─── 斜杠命令解析 ────────────────────────────────────────────────────────────
+
+/**
+ * 尝试解析并执行斜杠命令
+ *
+ * @returns true 表示继续，false 表示退出，undefined 表示不是斜杠命令
+ */
+async function tryHandleSlashCommand(
+  input: string,
+  agenticOs: AgenticOsInstance,
+  rl: readline.Interface,
+): Promise<boolean | undefined> {
+  if (!input.startsWith('/')) return undefined;
+
+  const parts = input.slice(1).trim().split(/\s+/);
+  const cmd = (parts[0] ?? '').toLowerCase();
+  const args = parts.slice(1);
+
+  const handler = SLASH_COMMANDS[cmd];
+  if (!handler) {
+    console.error(`  ❌ 未知斜杠命令: /${cmd}`);
+    console.error('  运行 /help 查看可用命令');
+    return true; // 继续循环
+  }
+
+  try {
+    return await handler(agenticOs, args, rl);
+  } catch (err) {
+    console.error(
+      `  ❌ 命令执行出错: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return true;
+  }
+}
+
+// ─── 内置命令（向后兼容旧版不带 / 的命令）────────────────────────────────────
+
+async function tryHandleLegacyCommand(
+  input: string,
+  agenticOs: AgenticOsInstance,
+): Promise<boolean | undefined> {
+  switch (input.toLowerCase()) {
+    case 'status': {
+      await statusCommand(agenticOs);
+      return true;
+    }
+
+    case 'help':
+    case '?': {
+      console.log('\n提示：现在请使用斜杠命令，例如 /help、/status、/agents');
+      console.log('');
+      return true;
+    }
+
+    case 'exit':
+    case 'quit': {
+      return false;
+    }
+
+    default:
+      return undefined;
+  }
+}
+
+// ─── 主命令 ──────────────────────────────────────────────────────────────────
 
 /**
  * 交互式模式命令
  *
  * @param agenticOs 已初始化的应用实例
- * @param _options  CLI 选项（保留供未来扩展）
+ * @param options   CLI 选项
  */
 export async function startCommand(
   agenticOs: AgenticOsInstance,
-  _options: StartOptions = {},
+  options: StartOptions = {},
 ): Promise<void> {
+  // 打印欢迎界面
   console.log('');
-  console.log('╔══════════════════════════════════════════╗');
-  console.log('║       agentic-os 交互式模式              ║');
-  console.log('╚══════════════════════════════════════════╝');
+  console.log(renderTitleBox('agentic-os 交互式模式', '输入任务或 /help 查看命令'));
   console.log('');
-  console.log('输入任务描述并按 Enter 执行。');
-  console.log('特殊命令：status（查看状态）、exit / quit（退出）');
-  console.log('');
+
+  // 恢复会话提示
+  if (options.resumeSessionId) {
+    console.log(`  🔄 恢复会话: ${options.resumeSessionId}`);
+    console.log('');
+  }
+
+  // 非交互模式（-p / --prompt）：直接执行后退出
+  if (options.initialPrompt) {
+    const task = options.initialPrompt.trim();
+    if (task) {
+      await executeTask(agenticOs, task);
+    }
+    return;
+  }
 
   const rl = readline.createInterface({
     input: process.stdin,
@@ -52,55 +205,32 @@ export async function startCommand(
         return;
       }
 
-      // 内置命令
-      if (input === 'exit' || input === 'quit') {
+      // 1. 先尝试斜杠命令
+      const slashResult = await tryHandleSlashCommand(input, agenticOs, rl);
+      if (slashResult === false) {
         console.log('\n再见！');
         rl.close();
         return;
       }
-
-      if (input === 'status') {
-        const status = agenticOs.orchestrator.getStatus();
-        console.log('\n=== 当前状态 ===');
-        console.log(`运行中: ${status.isRunning}`);
-        console.log(`已完成: ${status.completedTasks} / ${status.totalTasks}`);
-        if (status.runningTasks.length > 0) {
-          console.log('运行中的任务:');
-          for (const t of status.runningTasks) {
-            console.log(`  - [${t.task.id}] ${t.task.description}`);
-          }
-        }
-        console.log('');
+      if (slashResult === true) {
         rl.prompt();
         return;
       }
 
-      if (input === 'help' || input === '?') {
-        console.log('\n可用命令：');
-        console.log('  status     — 查看编排引擎状态');
-        console.log('  exit/quit  — 退出交互式模式');
-        console.log('  <任意文本>  — 提交给编排引擎执行');
-        console.log('');
+      // 2. 尝试旧版不带斜杠的命令（向后兼容）
+      const legacyResult = await tryHandleLegacyCommand(input, agenticOs);
+      if (legacyResult === false) {
+        console.log('\n再见！');
+        rl.close();
+        return;
+      }
+      if (legacyResult === true) {
         rl.prompt();
         return;
       }
 
-      // 暂停提示符，等待执行完成
-      console.log(`\n⏳ 执行中: ${input}\n`);
-
-      try {
-        const result = await agenticOs.orchestrator.execute(input);
-        console.log('\n✅ 执行完成');
-        console.log('─'.repeat(50));
-        console.log(result.summary);
-        console.log('─'.repeat(50));
-        console.log(`耗时: ${result.duration}ms | 子任务: ${result.taskResults.length}`);
-        console.log('');
-      } catch (err) {
-        console.error('\n❌ 执行失败:', err instanceof Error ? err.message : String(err));
-        console.log('');
-      }
-
+      // 3. 普通任务：提交给编排引擎
+      await executeTask(agenticOs, input);
       rl.prompt();
     });
 
@@ -110,8 +240,47 @@ export async function startCommand(
 
     // Ctrl+C 优雅退出
     rl.on('SIGINT', () => {
-      console.log('\n(使用 exit 命令退出)');
+      console.log('\n（使用 /quit 命令退出，或再次按 Ctrl+C 强制退出）');
       rl.prompt();
     });
   });
+}
+
+// ─── 任务执行 ────────────────────────────────────────────────────────────────
+
+/**
+ * 执行单个任务并打印结果
+ */
+async function executeTask(agenticOs: AgenticOsInstance, task: string): Promise<void> {
+  console.log(`\n⏳ 执行中: ${task}\n`);
+
+  try {
+    const result = await agenticOs.orchestrator.execute(task);
+
+    console.log('\n✅ 执行完成');
+    console.log('─'.repeat(60));
+    console.log(result.summary);
+    console.log('─'.repeat(60));
+    console.log(`耗时: ${result.duration}ms | 子任务: ${result.taskResults.length}`);
+
+    // 如果有失败的任务，打印摘要
+    const failed = result.taskResults.filter((r) => !r.success);
+    if (failed.length > 0) {
+      console.log(`\n⚠️  失败任务 (${failed.length}):`);
+      for (const f of failed) {
+        console.log(`  ❌ ${f.error ?? '未知错误'}`);
+      }
+    }
+
+    console.log('');
+  } catch (err) {
+    console.error('\n❌ 执行失败:', err instanceof Error ? err.message : String(err));
+    console.log('');
+
+    // 打印错误堆栈（如果是 debug 模式）
+    if (process.env['AGENTIC_OS_DEBUG'] && err instanceof Error && err.stack) {
+      console.error('Stack trace:');
+      console.error(err.stack);
+    }
+  }
 }
