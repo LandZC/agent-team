@@ -1,0 +1,54 @@
+{
+  "generatedAt": "2026-05-17T02:44:50.638Z",
+  "nodeVersion": "v24.13.0",
+  "environment": {
+    "os": "win32",
+    "cwd": "C:\\Users\\User\\.openclaw\\projects\\agent-team"
+  },
+  "summary": {
+    "totalTests": 22,
+    "totalPassed": 22,
+    "totalFailed": 0,
+    "totalSkipped": 0,
+    "passRate": "100.0%",
+    "totalDurationMs": 21274
+  },
+  "suites": [
+    {
+      "suite": "Task 生命周期",
+      "total": 5,
+      "passed": 5,
+      "failed": 0,
+      "skipped": 0,
+      "totalMs": 8002,
+      "avgMs": 1600
+    },
+    {
+      "suite": "并行调度",
+      "total": 5,
+      "passed": 5,
+      "failed": 0,
+      "skipped": 0,
+      "totalMs": 637,
+      "avgMs": 127
+    },
+    {
+      "suite": "Agent 协作流",
+      "total": 5,
+      "passed": 5,
+      "failed": 0,
+      "skipped": 0,
+      "totalMs": 1,
+      "avgMs": 0
+    },
+    {
+      "suite": "错误场景处理",
+      "total": 7,
+      "passed": 7,
+      "failed": 0,
+      "skipped": 0,
+      "totalMs": 12046,
+      "avgMs": 1721
+    }
+  ]
+}
