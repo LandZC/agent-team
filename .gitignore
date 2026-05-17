@@ -5,3 +5,12 @@ dist/
 __pycache__/
 *.pyc
 .claude/
+
+# Tauri build artifacts
+packages/desktop/src-tauri/target/
+packages/desktop/dist/
+packages/desktop/target/
+
+# Build artifacts
+coverage/
+.coverage
