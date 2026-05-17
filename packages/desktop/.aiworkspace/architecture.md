@@ -4,6 +4,8 @@
 
 agentic-os 的 Desktop GUI 层（Phase 2）。Tauri v2 封装，Rust 后端通过 Node.js sidecar 运行 Core，Web 前端渲染 UI。
 
+> **UX 设计规范**：完整设计方案见 `design.md`（色系、字体、组件库、布局、交互、动效）。
+
 ## 内部结构
 
 ```
@@ -48,6 +50,12 @@ Web UI (React) ◄── Tauri IPC ──▶ Rust Backend ◄── stdio JSON-R
 | 决策 | 选择 | 理由 |
 |------|------|------|
 | Desktop 框架 | Tauri v2 | Rust 后端性能好，包体小（~10MB），跨平台 |
-| 前端框架 | React（暂定） | 生态成熟，与 Pi 的 web-ui 包一致 |
+| 前端框架 | React 18 + TypeScript | 生态成熟，组件化，与 Pi 的 web-ui 包一致 |
+| 状态管理 | Zustand | 轻量，与 React 紧密集成 |
+| 样式方案 | Tailwind CSS + CSS Variables | 暗/亮主题切换，开发提速 |
+| 组件基础 | Radix UI (headless) + 自建 | 无障碍基础 + 视觉一致性 |
+| 拖拽 | @dnd-kit/core | React 拖拽库，无障碍支持 |
+| 动画 | Framer Motion | 声明式 API，与 React 集成 |
+| 图标 | Lucide Icons | 开源、统一风格、tree-shakable |
 | Core 集成方式 | Node.js sidecar + stdio JSON-RPC | Core 依赖 Pi SDK（Node.js），不能直接嵌入 Rust |
 | IPC 协议 | JSON-RPC 2.0 | 标准协议，双向通信，Pi 的 RPC 模式也用这个 |
