@@ -1,6 +1,7 @@
 import React from "react";
 import { Search, Settings, Plus, X } from "lucide-react";
 import { useStore } from "../../store";
+import { GlobalModelSelector } from "../ui/ModelSelector";
 
 export function TitleBar() {
   const {
@@ -55,6 +56,11 @@ export function TitleBar() {
 
       {/* Right controls */}
       <div className="flex items-center gap-1 ml-auto flex-shrink-0">
+        {/* 模型选择器（精简模式） */}
+        <GlobalModelSelector compact />
+
+        <div className="w-px h-4 bg-border mx-1" />
+
         <button
           onClick={() => setCommandPaletteOpen(true)}
           className="flex items-center gap-2 px-3 py-1 rounded-md text-[13px] text-text-secondary hover:text-text-primary hover:bg-hover transition-all duration-150"

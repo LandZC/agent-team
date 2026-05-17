@@ -213,11 +213,13 @@ export class AgentManager {
    * @param agentId - 目标 Agent ID
    * @param moduleKnowledge - 模块知识三件套（内容上下文），null 表示无
    * @param task - 任务描述
+   * @param modelOverride - 可选：Task 指定的模型 (qualified: provider/model-id)，优先级最高
    */
   async spawnSubagent(
     agentId: string,
     moduleKnowledge: ModuleKnowledge | null,
     task: string,
+    modelOverride?: string,
   ): Promise<TaskResult> {
     // 1. 获取 agent 定义（懒加载）
     let definition: AgentDefinition;
@@ -233,9 +235,13 @@ export class AgentManager {
     const taskSummary = task.slice(0, 80).replace(/\n/g, ' ');
     this.logger.info(`Spawning subagent: ${agentId} — "${taskSummary}..."`);
 
-    // 2. 委托工厂运行（内部处理 Pi SDK 创建 + 等待 idle）
+    // 2. 解析最终模型（优先级：Task 指定 > Agent 默认 > 系统当前）
+    //    modelOverride = Task 级别， definition.defaultModel = Agent 默认
+    const resolvedModelOverride = modelOverride ?? definition.defaultModel;
+
+    // 3. 委托工厂运行（内部处理 Pi SDK 创建 + 等待 idle）
     //    使用 runSubagent 直接获取 TaskResult，减少中间状态复杂度
-    const result = await this.factory.runSubagent(definition, moduleKnowledge, task);
+    const result = await this.factory.runSubagent(definition, moduleKnowledge, task, resolvedModelOverride);
 
     this.logger.info(
       `Subagent ${agentId} finished (success=${result.success}, session=${result.sessionId})`,

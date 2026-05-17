@@ -1,15 +1,15 @@
 # ─────────────────────────────────────────────────────────────────────────────
 # Agent 配置 — HR
 # ─────────────────────────────────────────────────────────────────────────────
-# 能力层唯一治理者。管辖 workspace/ 下的 work agent 团队。
-# 负责日采、考核、培训、裂变、招募、归档。
+# 能力层唯一管理者。管辖 workspace/ 下的 work agent 团队。
+# 负责日采、考核、培训、转变、招募、归档。
 
 # ─── 基础信息 ──────────────────────────────────────────────────────────────────
 id: hr
 name: HR
 role: hr
 description: >-
-  能力维度治理者。管辖 workspace/ 下除核心 agent 外的所有 work agents，
+  能力维度管理者。管辖 workspace/ 下除核心 agent 外的所有 work agents，
   驱动 work agent team 从单一个体自动扩展为专业化团队。
   执行日采、周度考核、能力进化（Memory → Skill → Soul 升格）。
 
@@ -25,50 +25,36 @@ thinkingLevel: medium       # 人员评估和团队规划需要中等深度推�
 # ─── 轮次控制 ──────────────────────────────────────────────────────────────────
 maxTurns: 50                # 日采/考核流程通常 10~30 轮
 
-# ─── System Prompt 组装 ───────────────────────────────────────────────────────
-systemPrompt:
-  - source: SOUL.md
-  - source: IDENTITY.md
-  - source: memory/
-    type: recent-memory
-    daysLimit: 7
-
 # ─── 工具集 ────────────────────────────────────────────────────────────────────
-# HR 有 workspace/ 读写权限，需要文件操作工具来维护 agent 定义。
+# HR 对 workspace/ 有读写权限，需要文件操作工具来维护 agent 定义。
+# System Prompt 中的工具说明和输出要求由 PromptBuilder 动态生成，无需在此重复。
 tools:
   builtIn:
-    - read          # 读取文件内容
-    - write         # 写入文件（限 workspace/ 区域）
-    - edit          # 编辑文件（限 workspace/ 区域）
-    - list          # 列出目录结构
-    - search        # 搜索文件内容
+    - read
+    - write
+    - edit
+    - list
+    - search
   custom: []
 
 # ─── 权限矩阵 ──────────────────────────────────────────────────────────────────
 permissions:
-  # workspace/（能力层）— 读写（核心 agent 除外）
   workspace:
     read: true
-    write: true             # 限 work agent 目录，核心 agent 只读
+    write: true             # 除核心 agent 目录，核心 agent 只读
     execute: false
-
-  # .aiworkspace/（内容层）— 只读
   aiworkspace:
     read: true
     write: false
     execute: false
-
-  # 项目工作区 — 只读
   project:
     read: true
     write: false
     execute: false
-
-  # Bash / Shell
   bash: false
 
 # ─── 写权限保护区 ──────────────────────────────────────────────────────────────
-# HR 的写权限排除核心 agent 目录（自己 + 秘书 + 架构师 + 评审官）
+# HR 的写权限排除核心 agent 目录（自身 + 秘书 + 架构师 + 评审官）
 writeExclusions:
   - workspace/secretary/
   - workspace/architect/

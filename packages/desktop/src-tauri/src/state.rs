@@ -62,6 +62,8 @@ pub struct AppState {
     pub projects: Mutex<Vec<Project>>,
     pub logs: Mutex<Vec<LogEntry>>,
     pub settings: Mutex<Settings>,
+    /// Resolved project root (where packages/cli/dist/index.js lives)
+    pub project_root: Mutex<String>,
 }
 
 impl AppState {
@@ -208,12 +210,30 @@ impl AppState {
             auto_assign: true,
         };
 
+        // Resolve the project root:
+        // Priority: AGENTIC_OS_PROJECT_ROOT env > parent of Cargo manifest > cwd
+        let project_root = std::env::var("AGENTIC_OS_PROJECT_ROOT").unwrap_or_else(|_| {
+            // In development (cargo run), __file__ is in packages/desktop/src-tauri/src/
+            // The monorepo root is 3 levels up from CARGO_MANIFEST_DIR
+            if let Ok(manifest_dir) = std::env::var("CARGO_MANIFEST_DIR") {
+                let p = std::path::Path::new(&manifest_dir);
+                // packages/desktop/src-tauri -> packages/desktop -> packages -> monorepo root
+                if let Some(root) = p.parent().and_then(|p| p.parent()).and_then(|p| p.parent()) {
+                    return root.to_string_lossy().to_string();
+                }
+            }
+            std::env::current_dir()
+                .map(|d| d.to_string_lossy().to_string())
+                .unwrap_or_else(|_| ".".to_string())
+        });
+
         AppState {
             agents: Mutex::new(agents),
             tasks: Mutex::new(tasks),
             projects: Mutex::new(projects),
             logs: Mutex::new(vec![]),
             settings: Mutex::new(settings),
+            project_root: Mutex::new(project_root),
         }
     }
 }

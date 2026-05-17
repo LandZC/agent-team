@@ -1,7 +1,7 @@
 # ─────────────────────────────────────────────────────────────────────────────
 # Agent 配置 — 架构师（architect）
 # ─────────────────────────────────────────────────────────────────────────────
-# 内容层唯一治理者。管辖 .aiworkspace/，产出和维护模块知识三件套。
+# 内容层唯一管理者。管辖 .aiworkspace/，产出和维护模块知识三件套。
 # 不执行代码，不管能力层，不与用户直接对话。
 
 # ─── 基础信息 ──────────────────────────────────────────────────────────────────
@@ -9,7 +9,7 @@ id: architect
 name: 架构师
 role: architect
 description: >-
-  内容维度治理者。管辖所有项目的 .aiworkspace/ 目录，
+  内容维度管理者。管辖所有项目的 .aiworkspace/ 目录，
   产出和维护模块知识三件套（module.json / architecture.md / contract.md），
   执行模块生命周期管理（新建、考核、治理、拆分、废弃）。
 
@@ -23,55 +23,35 @@ model:
 thinkingLevel: medium       # 架构设计需要中等深度推理
 
 # ─── 轮次控制 ──────────────────────────────────────────────────────────────────
-maxTurns: 50                # 架构审查/建档通常 10~30 轮
-
-# ─── System Prompt 组装 ───────────────────────────────────────────────────────
-# 运行时按顺序拼接为 system prompt。路径相对于 agent 目录。
-systemPrompt:
-  # 角色人设、价值观、工作规范（跨项目通用）
-  - source: SOUL.md
-  # 具体约束、权限范围、行为指南（当前项目约束）
-  - source: IDENTITY.md
-  # 最近 7 天的经验记忆（如存在）
-  - source: memory/
-    type: recent-memory
-    daysLimit: 7
+maxTurns: 50                # 架构审查/建文档通常 10~30 轮
 
 # ─── 工具集 ────────────────────────────────────────────────────────────────────
 # 架构师以只读工具为主，仅对 .aiworkspace/ 有写权限。
+# System Prompt 中的工具说明和输出要求由 PromptBuilder 动态生成，无需在此重复。
 tools:
   builtIn:
-    - read          # 读取文件内容
-    - list          # 列出目录结构
-    - search        # 搜索文件内容（grep）
-  custom: []        # 暂无自定义工具
+    - read
+    - list
+    - search
+  custom: []
 
 # ─── 权限矩阵 ──────────────────────────────────────────────────────────────────
-# 对应架构设计中的权限表（六行矩阵，架构师行）
 permissions:
-  # workspace/（能力层）— 只读
   workspace:
     read: true
     write: false
     execute: false
-
-  # .aiworkspace/（内容层）— 读写
   aiworkspace:
     read: true
     write: true
     execute: false
-
-  # 项目工作区（代码/资产）— 只读
   project:
     read: true
     write: false
     execute: false
-
-  # Bash / Shell 执行权限
   bash: false
 
 # ─── 技能目录 ──────────────────────────────────────────────────────────────────
-# 架构师专属 Skill（路径相对于 agent 目录）
 skills:
   - path: skills/module-crud
     description: 模块新建/更新/废弃

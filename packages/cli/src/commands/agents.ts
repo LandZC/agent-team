@@ -39,6 +39,38 @@ function toEntry(agent: {
 
 // ─── 命令处理器 ──────────────────────────────────────────────────────────────
 
+// ─── Agent 工具集映射 ───────────────────────────────────────────────
+
+/** 按角色列出允许的工具 */
+const ROLE_TOOLS: Record<string, string[]> = {
+  secretary: ['read_file', 'write_file', 'edit_file', 'list_directory', 'bash', 'run_command'],
+  programmer: ['read_file', 'write_file', 'edit_file', 'list_directory', 'bash', 'run_command'],
+  worker: ['read_file', 'write_file', 'edit_file', 'list_directory', 'bash', 'run_command'],
+  architect: ['read_file', 'list_directory'],
+  hr: ['read_file', 'write_file', 'list_directory'],
+  auditor: ['read_file', 'list_directory'],
+};
+
+/** 按角色列出禁用的工具 */
+const ROLE_BLOCKED_TOOLS: Record<string, string[]> = {
+  secretary: [],
+  programmer: [],
+  worker: [],
+  architect: ['write_file', 'edit_file', 'bash', 'run_command'],
+  hr: ['bash', 'run_command'],
+  auditor: ['write_file', 'edit_file', 'bash', 'run_command'],
+};
+
+/** 按角色列出权限说明 */
+const ROLE_PERMISSIONS: Record<string, string[]> = {
+  secretary: ['workspace/ 读写', '.aiworkspace/ 读写', '项目工作区 读写', '执行权限'],
+  programmer: ['workspace/ 只读', '.aiworkspace/ 只读', '项目工作区 读写+执行'],
+  architect: ['workspace/ 只读', '.aiworkspace/ 读写', '项目工作区 只读'],
+  hr: ['workspace/ 读写', '.aiworkspace/ 只读', '项目工作区 只读'],
+  auditor: ['workspace/ 只读', '.aiworkspace/ 只读', '项目工作区 只读'],
+  worker: ['workspace/ 只读', '.aiworkspace/ 只读', '项目工作区 读写+执行'],
+};
+
 /**
  * agents list — 列出所有已注册的 Agent
  */
@@ -172,6 +204,119 @@ function printAgentDetail(agent: {
 }
 
 /**
+ * agents info <agentId> — 显示 Agent 的详细信息（角色、能力、权限、工具、历史任务）
+ *
+ * P1-6: 用户了解 Agent 具体能做什么
+ */
+export async function agentsInfoCommand(
+  agenticOs: AgenticOsInstance,
+  agentId: string,
+): Promise<void> {
+  if (!agentId) {
+    console.error('  ❌ 用法: agent info <agent-id>');
+    return;
+  }
+
+  console.log('');
+  console.log(renderSectionHeader(`Agent 详情: ${agentId}`, 'single'));
+  console.log('');
+
+  let agent: {
+    id: string; name: string; role: string; status: string;
+    memoryDir?: string; skills?: ReadonlyArray<{ name: string; description?: string }>;
+  } | undefined;
+
+  try {
+    agent = agenticOs.agentManager.get(agentId) ?? await agenticOs.agentManager.getDefinition(agentId);
+  } catch {
+    console.error(`  ❌ Agent 不存在: ${agentId}`);
+    console.error('  运行 “agents list” 查看所有可用 Agent');
+    return;
+  }
+
+  if (!agent) {
+    console.error(`  ❌ Agent 不存在: ${agentId}`);
+    return;
+  }
+
+  const statusIcon = agent.status === 'active' ? '🟢' : agent.status === 'archived' ? '🟡' : '🔴';
+
+  console.log(`  ID:     ${agent.id}`);
+  console.log(`  Name:   ${agent.name}`);
+  console.log(`  Role:   ${agent.role}`);
+  console.log(`  Status: ${statusIcon} ${agent.status}`);
+
+  // 权限信息
+  const permissions = ROLE_PERMISSIONS[agent.role];
+  if (permissions) {
+    console.log('');
+    console.log('  🔒 权限:');
+    for (const perm of permissions) {
+      console.log(`    • ${perm}`);
+    }
+  }
+
+  // 允许的工具
+  const allowedTools = ROLE_TOOLS[agent.role];
+  if (allowedTools && allowedTools.length > 0) {
+    console.log('');
+    console.log('  🔧 允许的工具:');
+    for (const tool of allowedTools) {
+      console.log(`    ✓ ${tool}`);
+    }
+  }
+
+  // 禁用的工具
+  const blockedTools = ROLE_BLOCKED_TOOLS[agent.role];
+  if (blockedTools && blockedTools.length > 0) {
+    console.log('');
+    console.log('  🚫 禁用的工具:');
+    for (const tool of blockedTools) {
+      console.log(`    ✗ ${tool}`);
+    }
+  }
+
+  // Skills
+  if (agent.skills && agent.skills.length > 0) {
+    console.log('');
+    console.log(`  📚 Skills (${agent.skills.length}): `);
+    for (const skill of agent.skills) {
+      console.log(`    • ${skill.name}${skill.description ? ` — ${skill.description}` : ''}`);
+    }
+  }
+
+  // 历史任务统计（通过 session 数据统计）
+  if (agenticOs.sessionStore) {
+    try {
+      const sessions = await agenticOs.sessionStore.listByAgent(agentId, 100);
+      const total = sessions.length;
+      const completed = sessions.filter((s: any) => s.status === 'completed').length;
+      const failed = sessions.filter((s: any) => s.status === 'failed').length;
+      const running = sessions.filter((s: any) => s.status === 'running').length;
+      const successRate = total > 0 ? Math.round((completed / total) * 100) : 0;
+
+      console.log('');
+      console.log('  📊 历史任务:');
+      console.log(`    总计: ${total} 个会话`);
+      console.log(`    成功: ${completed} | 失败: ${failed} | 运行中: ${running}`);
+      console.log(`    成功率: ${successRate}%`);
+
+      if (sessions.length > 0) {
+        const lastSession: any = sessions[0];
+        const ts = new Date(lastSession.startedAt);
+        const pad = (n: number) => String(n).padStart(2, '0');
+        const timeStr = `${ts.getFullYear()}-${pad(ts.getMonth() + 1)}-${pad(ts.getDate())} ${pad(ts.getHours())}:${pad(ts.getMinutes())}`;
+        console.log(`    最近执行: ${timeStr} (${lastSession.status})`);
+      }
+    } catch {
+      // sessionStore 不可用时静默失败
+    }
+  }
+
+  console.log('');
+}
+
+/**
  * agents remove <agentId> — 从内存注册表注销 Agent
  *
  * 注意：仅从内存层注销，不会删除文件系统上的 Agent 目录。
@@ -232,10 +377,20 @@ export async function agentsCommand(
       await agentsListCommand(agenticOs);
       break;
 
-    case 'status':
-    case 'info': {
+    case 'status': {
       const agentId = subArgs[1];
       await agentsStatusCommand(agenticOs, agentId);
+      break;
+    }
+
+    case 'info': {
+      const agentId = subArgs[1];
+      if (!agentId) {
+        // 无 ID 就列出所有
+        await agentsListCommand(agenticOs);
+      } else {
+        await agentsInfoCommand(agenticOs, agentId);
+      }
       break;
     }
 
@@ -253,6 +408,6 @@ export async function agentsCommand(
 
     default:
       console.error(`  ❌ 未知的 agents 子命令: ${subCmd}`);
-      console.log('  可用子命令：list | status [id] | remove <id>');
+      console.log('  可用子命令：list | status [id] | info <id> | remove <id>');
   }
 }

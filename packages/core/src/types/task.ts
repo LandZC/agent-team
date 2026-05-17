@@ -45,6 +45,13 @@ export interface TaskDefinition {
 
   /** 任务创建时间戳（ms） */
   readonly createdAt: number;
+
+  /**
+   * Task 指定的模型（优先级最高）
+   * 格式：provider/model-id，如 anthropic/claude-opus-4-20250514
+   * 优先级：Task 指定 > Agent 默认 > 系统默认
+   */
+  readonly model?: string;
 }
 
 /** 任务分配（派发给具体 agent 后的记录） */

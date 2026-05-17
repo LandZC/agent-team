@@ -1,0 +1,301 @@
+{
+  "generatedAt": "2026-05-17T06:53:49.133Z",
+  "nodeVersion": "v24.13.0",
+  "environment": {
+    "os": "win32",
+    "arch": "x64",
+    "cwd": "C:\\Users\\User\\.openclaw\\projects\\agent-team",
+    "projectRoot": "C:\\Users\\User\\.openclaw\\projects\\agent-team"
+  },
+  "summary": {
+    "total": 29,
+    "passed": 29,
+    "failed": 0,
+    "skipped": 0,
+    "passRate": "100.0%",
+    "totalDurationMs": 33045
+  },
+  "checksResult": {
+    "total": 12,
+    "passed": 12,
+    "failed": 0,
+    "verdict": "PASS",
+    "details": {
+      "CLI 能启动并接收命令": true,
+      "CLI status 命令可用": true,
+      "Core 模块能正确编译和导入": true,
+      "没有类型错误（模块可加载）": true,
+      "EventBus 事件流完整": true,
+      "日志可读（Logger 可用）": true,
+      "Agent 可正确初始化": true,
+      "Orchestrator 端到端可用": true,
+      "多 Agent 协作（串行）": true,
+      "并行任务有效执行": true,
+      "错误能被正确处理": true,
+      "性能基准：单任务 < 2s": true
+    }
+  },
+  "performanceBenchmarks": [
+    {
+      "name": "单个 Task 执行",
+      "durationMs": 24,
+      "memDeltaMb": 0
+    },
+    {
+      "name": "三个并行 Task",
+      "durationMs": 109,
+      "memDeltaMb": 0
+    },
+    {
+      "name": "EventBus 1000 事件",
+      "durationMs": 1,
+      "memDeltaMb": 0,
+      "avgMicros": 1
+    },
+    {
+      "name": "AgentManager 初始化内存",
+      "durationMs": 0,
+      "memDeltaMb": 0
+    },
+    {
+      "name": "CLI status 命令响应",
+      "durationMs": 606,
+      "memDeltaMb": 0
+    }
+  ],
+  "testResults": [
+    {
+      "id": "A1",
+      "name": "CLI dist 文件存在",
+      "status": "pass",
+      "durationMs": 0,
+      "memDeltaMb": 0
+    },
+    {
+      "id": "A2",
+      "name": "CLI --help 输出版本和命令列表",
+      "status": "pass",
+      "durationMs": 38,
+      "memDeltaMb": -1
+    },
+    {
+      "id": "A3",
+      "name": "CLI --version 输出版本号",
+      "status": "pass",
+      "durationMs": 41,
+      "memDeltaMb": 0
+    },
+    {
+      "id": "A4",
+      "name": "CLI status 命令正常启动并返回状态",
+      "status": "pass",
+      "durationMs": 621,
+      "memDeltaMb": 0
+    },
+    {
+      "id": "A5",
+      "name": "CLI agents list 能列出已加载的 Agent",
+      "status": "pass",
+      "durationMs": 622,
+      "memDeltaMb": 0
+    },
+    {
+      "id": "A6",
+      "name": "CLI run 命令 JSON 输出结构正确",
+      "status": "pass",
+      "durationMs": 30026,
+      "memDeltaMb": 0
+    },
+    {
+      "id": "A7",
+      "name": "CLI 接受未知命令（降级到 start 模式）",
+      "status": "pass",
+      "durationMs": 41,
+      "memDeltaMb": 0
+    },
+    {
+      "id": "B1",
+      "name": "Core dist 可以导入",
+      "status": "pass",
+      "durationMs": 0,
+      "memDeltaMb": 0
+    },
+    {
+      "id": "B2",
+      "name": "Core 导出 Orchestrator 类",
+      "status": "pass",
+      "durationMs": 0,
+      "memDeltaMb": 0
+    },
+    {
+      "id": "B3",
+      "name": "Core 导出 Scheduler 类",
+      "status": "pass",
+      "durationMs": 0,
+      "memDeltaMb": 0
+    },
+    {
+      "id": "B4",
+      "name": "Core 导出 Planner 类",
+      "status": "pass",
+      "durationMs": 0,
+      "memDeltaMb": 0
+    },
+    {
+      "id": "B5",
+      "name": "Core 导出 SimpleEventBus",
+      "status": "pass",
+      "durationMs": 0,
+      "memDeltaMb": 0
+    },
+    {
+      "id": "B6",
+      "name": "SimpleEventBus 事件订阅和发布正确",
+      "status": "pass",
+      "durationMs": 0,
+      "memDeltaMb": 0
+    },
+    {
+      "id": "B7",
+      "name": "AgentManager 可以初始化并加载 Agent",
+      "status": "pass",
+      "durationMs": 4,
+      "memDeltaMb": 1
+    },
+    {
+      "id": "B8",
+      "name": "ModuleManager 可以初始化并加载模块",
+      "status": "pass",
+      "durationMs": 1,
+      "memDeltaMb": 0
+    },
+    {
+      "id": "B9",
+      "name": "ResultAggregator 正确聚合结果",
+      "status": "pass",
+      "durationMs": 0,
+      "memDeltaMb": 0
+    },
+    {
+      "id": "B10",
+      "name": "Orchestrator 用 Mock 组件端到端执行",
+      "status": "pass",
+      "durationMs": 3,
+      "memDeltaMb": 0
+    },
+    {
+      "id": "B11",
+      "name": "Orchestrator getStatus() 在执行前后正确",
+      "status": "pass",
+      "durationMs": 0,
+      "memDeltaMb": 0
+    },
+    {
+      "id": "B12",
+      "name": "createAgenticOs() 工厂函数正常运行",
+      "status": "pass",
+      "durationMs": 2,
+      "memDeltaMb": 0
+    },
+    {
+      "id": "C1",
+      "name": "多 Agent 任务分配：architect → programmer → auditor 串行",
+      "status": "pass",
+      "durationMs": 88,
+      "memDeltaMb": 0
+    },
+    {
+      "id": "C2",
+      "name": "多 Agent 并行执行：同阶段任务同时运行",
+      "status": "pass",
+      "durationMs": 107,
+      "memDeltaMb": 0
+    },
+    {
+      "id": "C3",
+      "name": "Agent 任务失败后 Orchestrator 正确标记整体失败",
+      "status": "pass",
+      "durationMs": 2,
+      "memDeltaMb": 0
+    },
+    {
+      "id": "C4",
+      "name": "事件流：plan:created → task:started → task:completed → plan:completed",
+      "status": "pass",
+      "durationMs": 3,
+      "memDeltaMb": 0
+    },
+    {
+      "id": "C5",
+      "name": "Logger 能正确记录不同级别的日志",
+      "status": "pass",
+      "durationMs": 0,
+      "memDeltaMb": 0
+    },
+    {
+      "id": "D1",
+      "name": "单个 Task 端到端执行基准（< 2s）",
+      "status": "pass",
+      "durationMs": 24,
+      "memDeltaMb": 1
+    },
+    {
+      "id": "D2",
+      "name": "三个并行 Task 总耗时 < 1.5 倍单任务（并行有效）",
+      "status": "pass",
+      "durationMs": 109,
+      "memDeltaMb": 1
+    },
+    {
+      "id": "D3",
+      "name": "EventBus 事件发送延迟 < 10ms（1000 个事件）",
+      "status": "pass",
+      "durationMs": 1,
+      "memDeltaMb": 2
+    },
+    {
+      "id": "D4",
+      "name": "Agent 初始化内存占用 < 100MB",
+      "status": "pass",
+      "durationMs": 11,
+      "memDeltaMb": 0
+    },
+    {
+      "id": "D5",
+      "name": "CLI status 命令响应时间 < 5s",
+      "status": "pass",
+      "durationMs": 606,
+      "memDeltaMb": 0
+    }
+  ],
+  "scenes": {
+    "A - CLI 模式": {
+      "total": 7,
+      "passed": 7,
+      "failed": 0,
+      "skipped": 0,
+      "durationMs": 31389
+    },
+    "B - SDK 模式": {
+      "total": 12,
+      "passed": 12,
+      "failed": 0,
+      "skipped": 0,
+      "durationMs": 10
+    },
+    "C - 多 Agent 协作": {
+      "total": 5,
+      "passed": 5,
+      "failed": 0,
+      "skipped": 0,
+      "durationMs": 200
+    },
+    "D - 性能基准": {
+      "total": 5,
+      "passed": 5,
+      "failed": 0,
+      "skipped": 0,
+      "durationMs": 751
+    }
+  }
+}

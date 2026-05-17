@@ -15,6 +15,8 @@ interface UIState {
   activeView: "main" | "agent-config" | "chat";
   editingAgentId: string | null;
   chatAgentId: string | null;
+  /** 当前选中的模型 (qualified ID: provider/model-id) */
+  currentModel: string | null;
 }
 
 interface AppStore extends UIState {
@@ -45,6 +47,8 @@ interface AppStore extends UIState {
   setActiveView: (view: UIState["activeView"]) => void;
   setEditingAgent: (id: string | null) => void;
   setChatAgent: (id: string | null) => void;
+  /** 设置当前模型 (qualified ID: provider/model-id) */
+  setCurrentModel: (model: string) => void;
 
   // Agent CRUD
   createAgent: (input: Omit<Agent, "id" | "status" | "task_count">) => Promise<void>;
@@ -58,6 +62,8 @@ interface AppStore extends UIState {
     priority: string;
     project_id: string;
     agent_id?: string;
+    /** Task 使用的模型 (qualified ID: provider/model-id)，优先级最高 */
+    model?: string;
   }) => Promise<void>;
   updateTask: (id: string, status?: string, agent_id?: string) => Promise<void>;
   cancelTask: (id: string) => Promise<void>;
@@ -98,6 +104,7 @@ export const useStore = create<AppStore>((set, get) => ({
   activeView: "main",
   editingAgentId: null,
   chatAgentId: null,
+  currentModel: null,
 
   // Initial data state
   agents: [],
@@ -123,6 +130,8 @@ export const useStore = create<AppStore>((set, get) => ({
         settings,
         activeProjectId: projects[0]?.id ?? null,
         theme: settings.theme as "dark" | "light",
+        // 初始化当前模型（不覆盖会话内已手动切换的）
+        currentModel: get().currentModel ?? settings.default_model ?? null,
       });
       if (settings.theme === "light") {
         document.documentElement.setAttribute("data-theme", "light");
@@ -228,6 +237,7 @@ export const useStore = create<AppStore>((set, get) => ({
   setActiveView: (view) => set({ activeView: view }),
   setEditingAgent: (id) => set({ editingAgentId: id, activeView: id ? "agent-config" : "main" }),
   setChatAgent: (id) => set({ chatAgentId: id, activeView: id ? "chat" : "main" }),
+  setCurrentModel: (model) => set({ currentModel: model }),
 
   // Agent CRUD
   createAgent: async (input) => {
@@ -269,9 +279,29 @@ export const useStore = create<AppStore>((set, get) => ({
   // Task CRUD
   createTask: async (input) => {
     try {
-      await invoke("create_task", { input });
+      // 如果没有指定 model，注入当前全局模型
+      const taskInput = {
+        ...input,
+        model: input.model ?? get().currentModel ?? undefined,
+      };
+      const newTask = await invoke<Task>("create_task", { input: taskInput });
       await get().refreshTasks();
-      get().addLiveLog(`${new Date().toLocaleTimeString()}  ▶ New task created: ${input.title}`);
+      const modelLabel = taskInput.model ? ` [${taskInput.model.split("/").pop()}]` : "";
+      get().addLiveLog(`${new Date().toLocaleTimeString()}  ▶ New task created: ${input.title}${modelLabel}`);
+
+      // Execute the task via the real Core orchestrator (non-blocking)
+      // The run_task command spawns a Node.js subprocess and streams progress via orchestrator-event
+      invoke("run_task", {
+        taskId: newTask.id,
+        description: input.description || input.title,
+        projectRoot: null, // let Rust resolve from env
+        model: taskInput.model ?? null,
+      }).catch((e: unknown) => {
+        get().addLiveLog(
+          `${new Date().toLocaleTimeString()}  ⚠️ Task execution failed to start: ${String(e)}`
+        );
+        get().addToast({ type: "error", title: "Task Execution Failed", message: String(e) });
+      });
     } catch (e) {
       get().addToast({ type: "error", title: "Failed to create task", message: String(e) });
       throw e;

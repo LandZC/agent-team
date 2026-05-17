@@ -19,6 +19,12 @@ export interface Task {
   created_at: number;
   updated_at: number;
   logs: string[];
+  /** Task 使用的模型 (qualified ID: provider/model-id) */
+  model?: string;
+  /** 前置依赖的任务 ID 列表（P1-2: 任务依赖关系） */
+  dependencies?: string[];
+  /** Stage 索引（同一 stage 的任务并行执行） */
+  stage_index?: number;
 }
 
 export interface Project {
@@ -35,6 +41,8 @@ export interface Settings {
   api_key: string;
   log_level: "debug" | "info" | "warn" | "error";
   auto_assign: boolean;
+  /** 多个 provider 的 API Keys (key: provider 名称, value: API Key) */
+  api_keys?: Record<string, string>;
 }
 
 export interface LogEntry {

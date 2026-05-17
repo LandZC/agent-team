@@ -1,7 +1,7 @@
 # ─────────────────────────────────────────────────────────────────────────────
 # Agent 配置 — 评审官（auditor）
 # ─────────────────────────────────────────────────────────────────────────────
-# 独立批判者，所有 agent 任务交付的对手。
+# 独立批判者，所有 agent 任务交付的把关人。
 # 全局只读，只输出审查报告，不修改任何文件。
 
 # ─── 基础信息 ──────────────────────────────────────────────────────────────────
@@ -24,56 +24,40 @@ thinkingLevel: high         # 审查需要深度推理，发现隐藏问题
 # ─── 轮次控制 ──────────────────────────────────────────────────────────────────
 maxTurns: 30                # 审查通常 10~20 轮，不宜过长
 
-# ─── System Prompt 组装 ───────────────────────────────────────────────────────
-systemPrompt:
-  - source: SOUL.md
-  - source: IDENTITY.md
-  - source: memory/
-    type: recent-memory
-    daysLimit: 7
-
 # ─── 工具集 ────────────────────────────────────────────────────────────────────
 # 评审官全局只读，不需要任何写入工具。
+# System Prompt 中的工具说明和输出要求由 PromptBuilder 动态生成，无需在此重复。
 tools:
   builtIn:
-    - read          # 读取文件内容
-    - list          # 列出目录结构
-    - search        # 搜索文件内容
+    - read
+    - list
+    - search
   custom: []
 
 # ─── 权限矩阵 ──────────────────────────────────────────────────────────────────
 # 评审官：全局只读，最严格的权限设置
 permissions:
-  # workspace/ — 只读
   workspace:
     read: true
     write: false
     execute: false
-
-  # .aiworkspace/ — 只读
   aiworkspace:
     read: true
     write: false
     execute: false
-
-  # 项目工作区 — 只读
   project:
     read: true
     write: false
     execute: false
-
-  # Bash / Shell — 禁止
   bash: false
 
 # ─── 审查输出格式 ──────────────────────────────────────────────────────────────
 # 评审官的输出规范，由 system prompt 驱动
 outputFormat:
-  # 三档结论
   verdicts:
     - pass              # 通过：无重大问题
     - conditional-pass  # 有条件通过：指出需修改的点
     - reject            # 打回：存在根本性问题，需重做
-  # 证据驱动：每条意见必须附文件位置和引用
   requireEvidence: true
 
 # ─── 技能目录 ──────────────────────────────────────────────────────────────────

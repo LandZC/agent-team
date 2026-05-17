@@ -1,41 +1,32 @@
-/**
+﻿/**
  * Agent 实例工厂
  *
  * 基于 AgentDefinition 创建 Pi Agent 实例。
  * 负责将能力上下文注入到 Pi Agent 的配置中。
  *
  * 直接使用 @earendil-works/pi-agent-core 和 @earendil-works/pi-ai。
- * API key 从环境变量读取，优先级：
- *   DEEPSEEK_API_KEY > CLAW_DEEPSEEK_API_KEY（自动映射）
- *   ANTHROPIC_API_KEY（如果使用 anthropic provider）
- *   OPENAI_API_KEY（如果使用 openai provider）
+ * API key 从环境变量读取,优先级:
+ *   DEEPSEEK_API_KEY > CLAW_DEEPSEEK_API_KEY(自动映射)
+ *   ANTHROPIC_API_KEY(如果使用 anthropic provider)
+ *   OPENAI_API_KEY(如果使用 openai provider)
  */
 
 import { Agent } from '@earendil-works/pi-agent-core';
 import type { BeforeToolCallContext, BeforeToolCallResult } from '@earendil-works/pi-agent-core';
 import { createCodingTools, createReadOnlyTools } from '@earendil-works/pi-coding-agent';
-import { getModel, registerBuiltInApiProviders } from '@earendil-works/pi-ai';
-import type { Model } from '@earendil-works/pi-ai';
-
-/**
- * 安全获取 Pi 模型定义（绕过强类型约束）
- *
- * getModel 的第二参数需要是具体 provider 对应的模型 ID，
- * 但我们在运行时才知道 provider 和 model，所以通过这个辅助函数绕过类型派发。
- */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function resolveModel(provider: string, modelId: string): Model<any> | undefined {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return (getModel as any)(provider, modelId) as Model<any> | undefined;
-}
-import type { AgentDefinition, AgentRole, SkillDefinition } from '../types/agent.js';
+import { registerBuiltInApiProviders } from '@earendil-works/pi-ai';
+import { resolveModel } from '../utils/model-resolver.js';
+import { getModelManager, parseQualifiedId } from '../utils/model-manager.js';
+import type { AgentDefinition, AgentRole } from '../types/agent.js';
+import { PromptBuilder } from './prompt-builder.js';
+import { PermissionGuard, DEFAULT_PERMISSION_MATRIX } from './permission-guard.js';
 import type { ModuleKnowledge } from '../types/module.js';
 import type { TaskResult } from '../types/task.js';
 import { createLogger } from '../utils/logger.js';
 
 // ─── 初始化 Pi AI providers ───────────────────────────────────────────────────
 
-// 注册内置 API providers（anthropic、openai-completions、deepseek 等）
+// 注册内置 API providers(anthropic、openai-completions、deepseek 等)
 registerBuiltInApiProviders();
 
 // 自动映射 CLAW_DEEPSEEK_API_KEY → DEEPSEEK_API_KEY
@@ -50,10 +41,10 @@ if (!process.env['DEEPSEEK_API_KEY'] && process.env['CLAW_DEEPSEEK_API_KEY']) {
 // ─── 公共类型 ─────────────────────────────────────────────────────────────────
 
 /**
- * Agent 实例（Pi Agent 的运行时包装，包含 Pi 句柄）
+ * Agent 实例(Pi Agent 的运行时包装,包含 Pi 句柄)
  *
- * 这是 agent-factory 导出的运行时接口，包含销毁方法。
- * 与 types/agent.ts 中的 AgentInstance（协议/序列化用）不同。
+ * 这是 agent-factory 导出的运行时接口,包含销毁方法。
+ * 与 types/agent.ts 中的 AgentInstance(协议/序列化用)不同。
  */
 export interface AgentInstance {
   /** Agent 定义 */
@@ -68,7 +59,7 @@ export interface AgentInstance {
   /** 等待 agent 执行完成 */
   waitForIdle(): Promise<void>;
 
-  /** 销毁实例，中止执行并释放资源 */
+  /** 销毁实例,中止执行并释放资源 */
   destroy(): Promise<void>;
 }
 
@@ -80,19 +71,22 @@ export interface AgentFactoryConfig {
   /** 默认 LLM 提供商 */
   readonly defaultProvider: string;
 
-  /** 项目根目录（可选，用于权限上下文） */
+  /** 项目根目录(可选,用于权限上下文) */
   readonly projectPath?: string;
 
-  /** workspace 根目录（可选） */
+  /** workspace 根目录(可选) */
   readonly workspacePath?: string;
 
-  /** 工作目录（工具执行的 cwd） */
+  /** 工作目录(工具执行的 cwd) */
   readonly workingDirectory?: string;
+
+  /** 是否启用权限守卫（默认 true） */
+  readonly enablePermissionGuard?: boolean;
 }
 
-/** Agent 工具描述（用于权限层日志，不与 Pi SDK 的 AgentTool 泛型冲突） */
+/** Agent 工具描述(用于权限层日志,不与 Pi SDK 的 AgentTool 泛型冲突) */
 export interface AgentToolDescriptor {
-  /** 工具名称（对应 Pi 工具系统中的 tool name） */
+  /** 工具名称(对应 Pi 工具系统中的 tool name) */
   readonly name: string;
 
   /** 工具描述 */
@@ -102,14 +96,14 @@ export interface AgentToolDescriptor {
 // ─── 各角色允许的工具集 ───────────────────────────────────────────────────────
 
 /**
- * 按角色返回 Pi 内置工具集（基于权限矩阵）
+ * 按角色返回 Pi 内置工具集(基于权限矩阵)
  *
- * 权限矩阵：
- *   secretary  → 全部工具（read + write + edit + bash）
+ * 权限矩阵:
+ *   secretary  → 全部工具(read + write + edit + bash)
  *   architect  → 只读工具
  *   hr         → 只读工具
  *   auditor    → 只读工具
- *   worker     → 全部工具（read + write + edit + bash）
+ *   worker     → 全部工具(read + write + edit + bash)
  */
 function buildToolSetForRole(role: AgentRole, cwd?: string): any[] {
   const workDir = cwd || process.cwd();
@@ -131,19 +125,26 @@ function buildToolSetForRole(role: AgentRole, cwd?: string): any[] {
 /**
  * Agent 实例工厂
  *
- * 职责：
+ * 职责:
  * - 根据 AgentDefinition 创建 Pi Agent 实例
- * - 注入能力上下文（SOUL + IDENTITY + Skills）
- * - 注入内容上下文（Module 知识三件套）
+ * - 注入能力上下文(SOUL + IDENTITY + Skills)
+ * - 注入内容上下文(Module 知识三件套)
  * - 构建角色对应的工具集
- * - 收集执行输出，返回 TaskResult
+ * - 收集执行输出,返回 TaskResult
+ * - 通过 PermissionGuard 强制执行权限矩阵
  */
 export class AgentFactory {
   private readonly config: AgentFactoryConfig;
   private readonly logger = createLogger('AgentFactory');
+  private readonly promptBuilder = new PromptBuilder();
+  private readonly permissionGuard: PermissionGuard;
 
   constructor(config: AgentFactoryConfig) {
     this.config = config;
+    // 初始化权限守卫
+    const workspacePath = config.workspacePath ?? process.cwd();
+    const projectPath = config.projectPath ?? process.cwd();
+    this.permissionGuard = new PermissionGuard(workspacePath, projectPath, DEFAULT_PERMISSION_MATRIX);
     this.validateApiKey();
   }
 
@@ -174,7 +175,7 @@ export class AgentFactory {
    * 创建一个 subagent 会话句柄
    *
    * @param definition - Agent 能力定义
-   * @param moduleKnowledge - 模块知识三件套（内容上下文），null 表示无内容上下文
+   * @param moduleKnowledge - 模块知识三件套(内容上下文),null 表示无内容上下文
    * @param task - 具体任务描述
    */
   async createSubagent(
@@ -215,14 +216,14 @@ export class AgentFactory {
       },
     });
 
-    // 设置 beforeToolCall 钩子（权限控制）
+    // 设置 beforeToolCall 钩子(权限控制)
     piAgent.beforeToolCall = async (context: BeforeToolCallContext): Promise<BeforeToolCallResult | undefined> => {
       return this.defaultToolCallGuard(definition.role, definition.id, context);
     };
 
     this.logger.info(`Pi Agent created for ${definition.id}, sending task prompt`);
 
-    // 发送初始任务消息，启动 agent loop
+    // 发送初始任务消息,启动 agent loop
     await piAgent.prompt(task);
 
     const instance: AgentInstance = {
@@ -241,15 +242,43 @@ export class AgentFactory {
   }
 
   /**
+   * 从 Pi Agent 状态的 messages 中提取所有 assistant 文本内容。
+   *
+   * 用于在 text_delta 流式收集失败或为空时的兜底提取。
+   * AssistantMessage 的 content 是 (TextContent | ThinkingContent | ToolCall)[],
+   * 只提取 type==='text' 的部分。
+   */
+  private extractTextFromMessages(piAgent: InstanceType<typeof Agent>): string {
+    const parts: string[] = [];
+    for (const msg of piAgent.state.messages) {
+      if ((msg as any).role !== 'assistant') continue;
+      const content = (msg as any).content;
+      if (!Array.isArray(content)) continue;
+      for (const block of content) {
+        if ((block as any).type === 'text' && typeof (block as any).text === 'string') {
+          parts.push((block as any).text);
+        }
+      }
+    }
+    return parts.join('\n\n').trim();
+  }
+
+  /**
    * 运行一个 subagent 并等待完成，返回 TaskResult。
    *
-   * 高层封装，适合一次性"fire and collect"任务场景。
-   * 订阅事件流，收集完整文本输出。
+   * 高层封装，适合一次性“fire and collect”任务场景。
+   * 订阅事件流，收集完整文本输出；若流式收集为空，则从最终 messages 提取。
+   *
+   * @param definition - Agent 能力定义
+   * @param moduleKnowledge - 模块知识三件套（内容上下文），null 表示无内容上下文
+   * @param task - 具体任务描述
+   * @param modelOverride - 可选：Task 指定的模型（qualified ID: provider/model-id），优先级最高
    */
   async runSubagent(
     definition: AgentDefinition,
     moduleKnowledge: ModuleKnowledge | null,
     task: string,
+    modelOverride?: string,
   ): Promise<TaskResult> {
     const startedAt = Date.now();
     let instance: AgentInstance | null = null;
@@ -258,16 +287,42 @@ export class AgentFactory {
       const systemPrompt = this.buildSystemPrompt(definition, moduleKnowledge);
       const sessionId = `${definition.id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
+      // 解析最终要使用的模型（优先级：Task 指定 > ModelManager 当前 > 系统默认）
+      let resolvedProvider = this.config.defaultProvider;
+      let resolvedModelId = this.config.defaultModel;
+
+      if (modelOverride) {
+        // Task 指定了模型（最高优先级）
+        const parsed = parseQualifiedId(modelOverride);
+        if (parsed) {
+          resolvedProvider = parsed.provider;
+          resolvedModelId = parsed.modelId;
+          this.logger.info(`Using task-level model override: ${modelOverride}`);
+        }
+      } else {
+        // 使用 ModelManager 当前模型（包含会话内手动切换的状态）
+        try {
+          const manager = getModelManager();
+          const parsed = parseQualifiedId(manager.currentModel);
+          if (parsed) {
+            resolvedProvider = parsed.provider;
+            resolvedModelId = parsed.modelId;
+          }
+        } catch {
+          // ModelManager 未初始化，使用 config 默认值
+        }
+      }
+
       this.logger.info(
         `Running subagent: id=${definition.id}, role=${definition.role}, ` +
-          `provider=${this.config.defaultProvider}, model=${this.config.defaultModel}`,
+          `provider=${resolvedProvider}, model=${resolvedModelId}`,
       );
 
       // 获取 Pi 模型定义
-      const model = resolveModel(this.config.defaultProvider, this.config.defaultModel);
+      const model = resolveModel(resolvedProvider, resolvedModelId);
       if (!model) {
         throw new Error(
-          `Model not found: ${this.config.defaultProvider}/${this.config.defaultModel}. ` +
+          `Model not found: ${resolvedProvider}/${resolvedModelId}. ` +
             `Available providers: deepseek, anthropic, openai, etc.`,
         );
       }
@@ -287,22 +342,54 @@ export class AgentFactory {
         },
       });
 
-      // 设置 beforeToolCall 钩子（权限控制）
+      // 设置 beforeToolCall 钩子(权限控制) — 使用 PermissionGuard 强制执行权限矩阵
+      const enableGuard = this.config.enablePermissionGuard !== false;
       piAgent.beforeToolCall = async (context: BeforeToolCallContext): Promise<BeforeToolCallResult | undefined> => {
+        if (enableGuard) {
+          // 先用 PermissionGuard 检查（权限矩阵）
+          const guardFn = this.permissionGuard.createGuard(definition.role as any, definition.id);
+          const guardResult = await guardFn({ toolCall: context.toolCall, args: context.args as Record<string, unknown> });
+          if (guardResult && guardResult.block) {
+            this.logger.warn(`[PermissionGuard] BLOCKED: ${definition.id}(${definition.role}) → ${context.toolCall.name}: ${guardResult.reason}`);
+            return { block: true, reason: guardResult.reason };
+          }
+        }
+        // 再用默认守卫（auditor 角色限制等）
         return this.defaultToolCallGuard(definition.role, definition.id, context);
       };
 
-      // 订阅事件，收集输出文本
+      // 订阅事件,收集输出文本
+      // 通过 text_delta 流式收集(主路径)
+      // 通过 agent_end 从最终 messages 提取文本(兜底路径)
       let outputText = '';
       const errors: string[] = [];
+      let finalMessages: any[] = [];
 
       piAgent.subscribe((event) => {
         if (
           event.type === 'message_update' &&
           event.assistantMessageEvent?.type === 'text_delta'
         ) {
-          const delta = (event.assistantMessageEvent as { type: string; delta?: string }).delta;
-          if (delta) outputText += delta;
+          // text_delta 直接带 delta 字段(AssistantMessageEvent 的结构)
+          const ame = event.assistantMessageEvent as any;
+          if (typeof ame.delta === 'string' && ame.delta) {
+            outputText += ame.delta;
+          }
+        } else if (event.type === 'agent_end') {
+          // 保存最终 messages,供兜底提取使用
+          finalMessages = (event as any).messages ?? [];
+        } else if (event.type === 'message_end') {
+          // 每条消息结束时也可尝试从 message.content 提取(兜底)
+          const msg = (event as any).message;
+          if (msg?.role === 'assistant' && outputText.length === 0) {
+            if (Array.isArray(msg.content)) {
+              for (const block of msg.content) {
+                if (block?.type === 'text' && typeof block.text === 'string') {
+                  outputText += block.text;
+                }
+              }
+            }
+          }
         }
       });
 
@@ -321,10 +408,42 @@ export class AgentFactory {
       // 等待执行完成
       await piAgent.waitForIdle();
 
+      // 兜底:若流式事件未能收集到任何文本,从最终 messages 或 piAgent.state.messages 中提取
+      if (outputText.length === 0) {
+        this.logger.warn(
+          `Subagent ${definition.id}: streaming text_delta collected 0 chars, ` +
+            `falling back to messages extraction`,
+        );
+        // 优先从 agent_end 的 messages 提取
+        if (finalMessages.length > 0) {
+          for (const msg of finalMessages) {
+            if (msg?.role === 'assistant' && Array.isArray(msg.content)) {
+              for (const block of msg.content) {
+                if (block?.type === 'text' && typeof block.text === 'string' && block.text) {
+                  outputText += (outputText ? '\n\n' : '') + block.text;
+                }
+              }
+            }
+          }
+        }
+        // 如果仍为空,从 piAgent.state.messages 提取
+        if (outputText.length === 0) {
+          outputText = this.extractTextFromMessages(piAgent);
+        }
+        if (outputText.length > 0) {
+          this.logger.info(
+            `Subagent ${definition.id}: fallback extraction succeeded, ` +
+              `output length=${outputText.length}`,
+          );
+        } else {
+          this.logger.warn(`Subagent ${definition.id}: output is empty after all extraction attempts`);
+        }
+      }
+
       const durationMs = Date.now() - startedAt;
 
       if (errors.length > 0) {
-        // 有错误事件，但可能也有部分输出
+        // 有错误事件,但可能也有部分输出
         this.logger.warn(
           `Subagent ${definition.id} finished with errors (${errors.length}), ` +
             `output length=${outputText.length}`,
@@ -368,9 +487,10 @@ export class AgentFactory {
   }
 
   /**
-   * 默认工具调用守卫（权限控制）
+   * 默认工具调用守卫(权限控制)
    *
-   * 基于角色的简单权限检查，防止越权操作。
+   * 在 PermissionGuard 之后运行的补充检查。
+   * PermissionGuard 已处理路径级别的权限；这里处理工具级别的额外约束。
    */
   private async defaultToolCallGuard(
     role: AgentRole,
@@ -380,19 +500,28 @@ export class AgentFactory {
     const toolName = context.toolCall.name;
     this.logger.debug(`beforeToolCall: role=${role}, agentId=${agentId}, tool=${toolName}`);
 
-    // auditor 角色不允许任何写操作
+    // auditor 角色不允许任何执行类工具（PermissionGuard 不处理 bash/run_command 的无路径情况）
     if (role === 'auditor') {
-      const writingTools = ['write_file', 'edit_file', 'delete_file', 'create_directory', 'bash', 'run_command'];
-      if (writingTools.includes(toolName)) {
-        return { block: true, reason: `Auditor role cannot use tool: ${toolName}` };
+      const execTools = ['bash', 'run_command', 'execute', 'shell'];
+      if (execTools.includes(toolName.toLowerCase())) {
+        return { block: true, reason: `Auditor role cannot execute shell commands: ${toolName}` };
       }
     }
 
-    // 所有角色不允许访问 .aiworkspace 目录（只有 architect 有权限，但通过其他机制控制）
-    const args = context.args as Record<string, unknown>;
-    const pathArg = (args['path'] as string | undefined) ?? (args['file'] as string | undefined);
-    if (pathArg && pathArg.includes('.aiworkspace') && role !== 'architect') {
-      return { block: true, reason: `Role ${role} cannot access .aiworkspace directory` };
+    // architect 角色不允许 bash 执行（只读权限）
+    if (role === 'architect') {
+      const execTools = ['bash', 'run_command', 'execute', 'shell'];
+      if (execTools.includes(toolName.toLowerCase())) {
+        return { block: true, reason: `Architect role cannot execute shell commands: ${toolName}` };
+      }
+    }
+
+    // hr 角色不允许 bash 执行（工作区读写，但不能执行代码）
+    if (role === 'hr') {
+      const execTools = ['bash', 'run_command', 'execute', 'shell'];
+      if (execTools.includes(toolName.toLowerCase())) {
+        return { block: true, reason: `HR role cannot execute shell commands: ${toolName}` };
+      }
     }
 
     return undefined; // 允许
@@ -401,56 +530,18 @@ export class AgentFactory {
   /**
    * 构建 Agent 的 system prompt
    *
-   * 结构：
-   * 1. 能力上下文（SOUL + IDENTITY + Skills）
-   * 2. 内容上下文（Module 知识三件套，可选）
+   * 委托给 PromptBuilder,保留此方法供外部和测试使用。
+   *
+   * 结构(由 PromptBuilder 定义):
+   * 1. 能力上下文(SOUL + IDENTITY + Skills)
+   * 2. 通用工作原则(工作步骤 + 工具规范 + 输出要求)
+   * 3. 内容上下文(Module 知识三件套,可选)
    */
   buildSystemPrompt(
     definition: AgentDefinition,
     moduleKnowledge: ModuleKnowledge | null,
   ): string {
-    const sections: string[] = [];
-
-    // ── 能力上下文 ──────────────────────────────────────────
-    sections.push('# 能力上下文\n');
-    sections.push(`## SOUL\n\n${definition.soul}`);
-    sections.push(`## IDENTITY\n\n${definition.identity}`);
-
-    if (definition.skills.length > 0) {
-      const skillsText = definition.skills
-        .map((s: SkillDefinition) => `### ${s.name}\n\n${s.description}\n\n${s.content}`)
-        .join('\n\n---\n\n');
-      sections.push(`## Skills\n\n${skillsText}`);
-    }
-
-    // ── 内容上下文 ──────────────────────────────────────────
-    if (moduleKnowledge !== null) {
-      sections.push('\n---\n\n# 内容上下文\n');
-
-      sections.push(
-        `## 模块元数据\n\n` +
-          `- **名称**: ${moduleKnowledge.metadata.name}\n` +
-          `- **描述**: ${moduleKnowledge.metadata.description ?? '（无）'}\n` +
-          `- **关键词**: ${moduleKnowledge.metadata.keywords?.join(', ') ?? '（无）'}\n` +
-          `- **依赖**: ${moduleKnowledge.metadata.dependencies?.join(', ') ?? '（无）'}`,
-      );
-
-      sections.push(`## 模块架构\n\n${moduleKnowledge.architecture}`);
-      sections.push(`## 模块接口契约\n\n${moduleKnowledge.contract}`);
-
-      if (moduleKnowledge.changelogs.length > 0) {
-        sections.push(`## Changelogs\n\n${moduleKnowledge.changelogs.join('\n\n---\n\n')}`);
-      }
-
-      if (moduleKnowledge.workflows.length > 0) {
-        const workflowsText = moduleKnowledge.workflows
-          .map((w) => `### Workflow: ${w.name}\n\n${w.content}`)
-          .join('\n\n---\n\n');
-        sections.push(`## Workflows\n\n${workflowsText}`);
-      }
-    }
-
-    return sections.join('\n\n');
+    return this.promptBuilder.buildSystemPrompt(definition, moduleKnowledge);
   }
 
   /**
@@ -467,8 +558,8 @@ export class AgentFactory {
   /**
    * 创建一个适配 Pi beforeToolCall 签名的守卫包装器
    *
-   * @param role - Agent 角色（用于日志）
-   * @param agentId - Agent ID（用于日志）
+   * @param role - Agent 角色(用于日志)
+   * @param agentId - Agent ID(用于日志)
    * @param guard - 实际的权限检查函数
    */
   createToolCallGuard(

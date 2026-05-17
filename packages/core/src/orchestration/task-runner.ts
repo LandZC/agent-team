@@ -27,6 +27,20 @@ export interface TaskContext {
 
   /** 最大重试次数，默认 1 次（失败后重试 1 次，共执行 2 次） */
   readonly maxRetries: number;
+
+  /**
+   * Fallback agent ID 列表（A 失败 → 尝试 B → 尝试 C）
+   * 仅在所有重试耗尽后才尝试 fallback agent。
+   */
+  readonly fallbackAgentIds?: ReadonlyArray<string>;
+
+  /**
+   * 失败回调（记录失败详情，用于 Desktop 重试按钮）
+   * @param taskId 失败的任务 ID
+   * @param attempt 第几次尝试（0 开始）
+   * @param error 错误信息
+   */
+  readonly onTaskFailed?: (taskId: string, attempt: number, error: string) => void;
 }
 
 /** 默认任务执行配置 */
@@ -76,7 +90,7 @@ export class TaskRunner {
     const startedAt = Date.now();
 
     try {
-      // 带重试的执行
+      // 带重试的执行（主 agent）
       const result = await this.withRetry(
         () =>
           this.withTimeout(
@@ -86,11 +100,43 @@ export class TaskRunner {
           ),
         maxRetries,
         task.id,
+        context.onTaskFailed,
       );
 
-      logger.info(
-        `Task ${task.id} completed: success=${result.success}, duration=${Date.now() - startedAt}ms`,
-      );
+      if (result.success) {
+        logger.info(
+          `Task ${task.id} completed: success=true, duration=${Date.now() - startedAt}ms`,
+        );
+        return result;
+      }
+
+      // 主 agent 全部重试失败 → 尝试 fallback agents
+      const fallbackIds = context.fallbackAgentIds ?? [];
+      if (fallbackIds.length > 0) {
+        logger.warn(`Task ${task.id} failed with primary agent, trying ${fallbackIds.length} fallback agent(s)`);
+        for (let fi = 0; fi < fallbackIds.length; fi++) {
+          const fallbackId = fallbackIds[fi]!;
+          logger.info(`Task ${task.id} → fallback attempt [${fi + 1}/${fallbackIds.length}]: agent=${fallbackId}`);
+          const fallbackTask = { ...task, agentId: fallbackId };
+          try {
+            const fbResult = await this.withTimeout(
+              this.executeTask(fallbackTask, context),
+              maxTimeoutMs,
+              task.id,
+            );
+            if (fbResult.success) {
+              logger.info(`Task ${task.id} succeeded via fallback agent: ${fallbackId}`);
+              return fbResult;
+            }
+            logger.warn(`Task ${task.id} fallback agent ${fallbackId} also failed`);
+          } catch (fbErr) {
+            logger.warn(`Task ${task.id} fallback agent ${fallbackId} threw: ${fbErr instanceof Error ? fbErr.message : String(fbErr)}`);
+          }
+        }
+      }
+
+      // 返回最后一次失败结果
+      logger.error(`Task ${task.id} failed after all retries and fallbacks`);
       return result;
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err);
@@ -144,8 +190,8 @@ export class TaskRunner {
     // 2. 构建完整 prompt
     const prompt = this.buildTaskPrompt(task, context.previousResults);
 
-    // 3. 通过 AgentManager 派发
-    return this.agentManager.spawnSubagent(task.agentId, moduleKnowledge, prompt);
+    // 3. 通过 AgentManager 派发（传递 Task 指定的模型）
+    return this.agentManager.spawnSubagent(task.agentId, moduleKnowledge, prompt, task.model);
   }
 
   /**
@@ -279,30 +325,46 @@ export class TaskRunner {
    * @param fn 要执行的函数
    * @param maxRetries 最大重试次数
    * @param taskId 任务 ID（用于日志）
+   * @param onFailed 可选的失败回调
    */
-  private async withRetry<T>(
+  private async withRetry<T extends { success?: boolean; error?: string }>(
     fn: () => Promise<T>,
     maxRetries: number,
     taskId: string,
+    onFailed?: (taskId: string, attempt: number, error: string) => void,
   ): Promise<T> {
     let lastError: unknown;
+    let lastResult: T | undefined;
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       try {
         if (attempt > 0) {
           logger.info(`Task ${taskId} retry attempt ${attempt}/${maxRetries}`);
-          // 重试前等待 1 秒
-          await new Promise((resolve) => setTimeout(resolve, 1000));
+          // 指数退避等待：1s, 2s, 4s…（上限 10s）
+          const waitMs = Math.min(1000 * Math.pow(2, attempt - 1), 10_000);
+          await new Promise((resolve) => setTimeout(resolve, waitMs));
         }
-        return await fn();
+        const result = await fn();
+        // 如果结果有 success 字段且为 false，也视为失败（不抛异常的情况）
+        if (result && typeof result === 'object' && 'success' in result && !result.success) {
+          const errMsg = (result as any).error ?? 'unknown error (success=false)';
+          logger.warn(`Task ${taskId} attempt ${attempt + 1} returned success=false: ${errMsg}`);
+          onFailed?.(taskId, attempt, errMsg);
+          lastResult = result;
+          lastError = new Error(errMsg);
+          continue;
+        }
+        return result;
       } catch (err) {
         lastError = err;
-        logger.warn(
-          `Task ${taskId} attempt ${attempt + 1} failed: ${err instanceof Error ? err.message : String(err)}`,
-        );
+        const errMsg = err instanceof Error ? err.message : String(err);
+        logger.warn(`Task ${taskId} attempt ${attempt + 1} failed: ${errMsg}`);
+        onFailed?.(taskId, attempt, errMsg);
       }
     }
 
+    // 如果有最后一个失败结果（success=false 路径），返回它
+    if (lastResult !== undefined) return lastResult;
     throw lastError;
   }
 }

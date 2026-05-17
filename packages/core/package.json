@@ -5,7 +5,7 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {
-    "build": "tsup src/index.ts --format esm --outDir dist --external @earendil-works/pi-agent-core --external @earendil-works/pi-ai --external @earendil-works/pi-coding-agent --external @anthropic-ai/sdk && copy dist\\index.mjs dist\\index.js",
+    "build": "tsup src/index.ts --format esm --outDir dist --external @earendil-works/pi-agent-core --external @earendil-works/pi-ai --external @earendil-works/pi-coding-agent --external @anthropic-ai/sdk",
     "check": "tsc --noEmit",
     "test": "vitest run"
   },

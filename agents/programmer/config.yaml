@@ -24,47 +24,33 @@ thinkingLevel: medium       # 实现复杂逻辑需要中等推理
 # ─── 轮次控制 ──────────────────────────────────────────────────────────────────
 maxTurns: 80                # 编码任务可能较长，给足轮次
 
-# ─── System Prompt 组装 ───────────────────────────────────────────────────────
-systemPrompt:
-  - source: SOUL.md
-  - source: IDENTITY.md
-  - source: memory/
-    type: recent-memory
-    daysLimit: 7
-
 # ─── 工具集 ────────────────────────────────────────────────────────────────────
 # 程序员拥有完整的编码工具集。
+# System Prompt 中的工具说明和输出要求由 PromptBuilder 动态生成，无需在此重复。
 tools:
   builtIn:
-    - read          # 读取文件内容
-    - write         # 写入文件（限项目工作区）
-    - edit          # 编辑文件（限项目工作区）
-    - list          # 列出目录结构
-    - search        # 搜索文件内容
-    - bash          # 执行 shell 命令（限项目工作区）
+    - read
+    - write
+    - edit
+    - list
+    - search
+    - bash
   custom: []
 
 # ─── 权限矩阵 ──────────────────────────────────────────────────────────────────
 permissions:
-  # workspace/（能力层）— 只读
   workspace:
     read: true
     write: false
     execute: false
-
-  # .aiworkspace/（内容层）— 只读
   aiworkspace:
     read: true
     write: false
     execute: false
-
-  # 项目工作区（代码/资产）— 读写+执行
   project:
     read: true
     write: true
     execute: true
-
-  # Bash / Shell — 允许（限项目工作区路径）
   bash: true
 
 # ─── 技能目录 ──────────────────────────────────────────────────────────────────

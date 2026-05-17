@@ -8,6 +8,8 @@
     "build": "npm run build --workspaces",
     "check": "npm run check --workspaces",
     "test": "npm run test --workspaces",
+    "test:e2e": "node test/e2e.mjs",
+    "test:integration": "node test/integration/run-all.mjs",
     "dev": "npm run dev --workspace=@agentic-os/cli"
   },
   "engines": {

@@ -163,9 +163,9 @@ export function parseArgs(argv: string[]): CliOptions {
 
   const defaultModel = process.env['AGENTIC_OS_MODEL']
     ?? (defaultProvider === 'deepseek'
-      ? 'deepseek-v4-flash'
+      ? 'deepseek-chat'           // deepseek-v3 的正式模型 ID
       : defaultProvider === 'anthropic'
-        ? 'claude-3-5-haiku-20241022'
+        ? 'claude-sonnet-4-6'     // 代理兼容的简短 ID（标准 Anthropic 接口用 claude-sonnet-4-20250514）
         : 'gpt-4o-mini');
 
   const opts: CliOptions = {

@@ -1,5 +1,3 @@
-use tauri::Manager;
-
 mod ipc;
 mod state;
 
@@ -26,11 +24,13 @@ pub fn run() {
             ipc::get_settings,
             ipc::update_settings,
             ipc::emit_test_event,
+            ipc::run_task,
+            ipc::get_project_root,
         ])
         .setup(|app| {
             // Start background event simulation
             let app_handle = app.handle().clone();
-            tokio::spawn(async move {
+            tauri::async_runtime::spawn(async move {
                 state::start_event_loop(app_handle).await;
             });
             Ok(())

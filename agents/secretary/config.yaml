@@ -25,24 +25,17 @@ thinkingLevel: low          # 调度派发不需要深度推理，快速决策
 # ─── 轮次控制 ──────────────────────────────────────────────────────────────────
 maxTurns: 100               # 秘书作为主循环，轮次最多
 
-# ─── System Prompt 组装 ───────────────────────────────────────────────────────
-systemPrompt:
-  - source: SOUL.md
-  - source: IDENTITY.md
-  - source: memory/
-    type: recent-memory
-    daysLimit: 7
-
 # ─── 工具集 ────────────────────────────────────────────────────────────────────
 # 秘书拥有全部工具 + 调度专属工具。
+# System Prompt 中的工具说明和输出要求由 PromptBuilder 动态生成，无需在此重复。
 tools:
   builtIn:
-    - read          # 读取文件
-    - write         # 写入文件
-    - edit          # 编辑文件
-    - list          # 列出目录
-    - search        # 搜索内容
-    - bash          # 执行命令
+    - read
+    - write
+    - edit
+    - list
+    - search
+    - bash
   custom:
     - name: spawn_agent
       description: 派发子任务给业务 Agent（subagent 模式）
@@ -52,23 +45,20 @@ tools:
       description: 向运行中的 agent 注入指令（Pi steering）
 
 # ─── 权限矩阵 ──────────────────────────────────────────────────────────────────
-# 秘书：全局读写+执行，权限无限大
+# 秘书：全局读写+执行，权限最高
 permissions:
   workspace:
     read: true
     write: true
     execute: false
-
   aiworkspace:
     read: true
     write: true
     execute: false
-
   project:
     read: true
     write: true
     execute: true
-
   bash: true
 
 # ─── 技能目录 ──────────────────────────────────────────────────────────────────

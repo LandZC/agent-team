@@ -2,16 +2,20 @@ import React, { useState, useRef } from "react";
 import { Send, ChevronDown } from "lucide-react";
 import { clsx } from "clsx";
 import { useStore } from "../../store";
+import { ModelSelector } from "../ui/ModelSelector";
 
 export function TaskInput() {
-  const { createTask, activeProjectId, agents } = useStore();
+  const { createTask, activeProjectId, agents, currentModel, settings } = useStore();
   const [text, setText] = useState("");
   const [priority, setPriority] = useState<"low" | "medium" | "high">("medium");
   const [selectedAgent, setSelectedAgent] = useState<string | null>(null);
+  const [taskModel, setTaskModel] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const secretaryAgent = agents.find((a) => a.role === "secretary");
+  // 任务使用的模型：任务指定 > 当前全局 > 设置默认
+  const effectiveModel = taskModel ?? currentModel ?? settings?.default_model ?? null;
 
   const handleSubmit = async () => {
     if (!text.trim() || !activeProjectId) return;
@@ -23,8 +27,10 @@ export function TaskInput() {
         priority,
         project_id: activeProjectId,
         agent_id: selectedAgent || secretaryAgent?.id || undefined,
+        model: taskModel ?? undefined, // Task 优先级最高，null 表示使用全局设置
       });
       setText("");
+      setTaskModel(null); // 重置 task-level model 选择
       textareaRef.current?.focus();
     } catch {
       // Error handled in store
@@ -81,6 +87,25 @@ export function TaskInput() {
             ))}
           </select>
         </div>
+
+        <div className="h-4 w-px bg-border" />
+
+        {/* Model selector （任务级别，可覆盖全局） */}
+        <ModelSelector
+          value={effectiveModel ?? "anthropic/claude-sonnet-4-20250514"}
+          onChange={(id) => setTaskModel(id)}
+          compact
+          className="text-[12px]"
+        />
+        {taskModel && taskModel !== (currentModel ?? settings?.default_model) && (
+          <button
+            onClick={() => setTaskModel(null)}
+            className="text-[11px] text-text-disabled hover:text-text-secondary transition-colors"
+            title="重置为全局模型"
+          >
+            ×
+          </button>
+        )}
 
         {/* Send button */}
         <button

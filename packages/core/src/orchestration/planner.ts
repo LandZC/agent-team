@@ -6,7 +6,8 @@
  * 降级路径：LLM 失败时回退到规则引擎。
  */
 
-import { getModel, registerBuiltInApiProviders, completeSimple } from '@earendil-works/pi-ai';
+import { registerBuiltInApiProviders, completeSimple } from '@earendil-works/pi-ai';
+import { resolveModel } from '../utils/model-resolver.js';
 import type { ExecutionPlan, TaskDefinition, TaskStage } from '../types/task.js';
 import type { AgentManager } from '../agent/agent-manager.js';
 import type { ModuleManager } from '../module/module-manager.js';
@@ -241,8 +242,7 @@ export class Planner {
     const systemPrompt = buildSystemPrompt(agentsText);
 
     // 调用 LLM
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const model = (getModel as any)(this.llmProvider, this.llmModel);
+    const model = resolveModel(this.llmProvider, this.llmModel);
     if (!model) {
       logger.warn(`[Planner] Model not found: ${this.llmProvider}/${this.llmModel}`);
       return null;

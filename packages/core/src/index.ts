@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @agentic-os/core — 核心编排层
  *
  * 导出所有公共 API：类型、Agent 管理、Module 管理、编排引擎、治理引擎。
@@ -86,6 +86,8 @@ export type { AgentRegistryEntry } from './agent/agent-registry.js';
 export { AgentFactory } from './agent/agent-factory.js';
 export type { AgentFactoryConfig } from './agent/agent-factory.js';
 
+export { PromptBuilder } from './agent/prompt-builder.js';
+
 export { PermissionGuard } from './agent/permission-guard.js';
 
 // ─── Module ──────────────────────────────────────────────────
@@ -123,10 +125,18 @@ export { SimpleEventBus } from './orchestration/event-bus.js';
 
 // ─── Session ─────────────────────────────────────────────────
 export { SessionStore } from './session/session-store.js';
-export type { SessionMetadata } from './session/session-store.js';
+export type { SessionMetadata, SessionRecord } from './session/session-store.js';
 
 export { SessionIndex } from './session/session-index.js';
-export type { SessionQuery } from './session/session-index.js';
+export type { SessionQuery, SessionIndexEntry } from './session/session-index.js';
+
+// 会话管理器（Pi Agent 执行生命周期持久化层）
+export { SessionManager as AgentSessionManager } from './session/session-manager.js';
+export type {
+  SessionManagerConfig as AgentSessionManagerConfig,
+  CreateSessionOptions,
+  SessionOutcome,
+} from './session/session-manager.js';
 
 // ─── Governance ──────────────────────────────────────────────
 export { DailyHarvest } from './governance/hr/daily-harvest.js';
@@ -148,6 +158,8 @@ export { ModuleSplitter } from './governance/architect/module-split.js';
 export type { SplitPlan, NewModuleSpec } from './governance/architect/module-split.js';
 
 // ─── Utils ───────────────────────────────────────────────────
+export { resolveModel } from './utils/model-resolver.js';
+
 export {
   // 基础读写
   readFileOptional,
@@ -197,8 +209,22 @@ export {
   normalizePath,
 } from './utils/path-utils.js';
 
-export { Logger, createLogger } from './utils/logger.js';
-export type { LogLevel, LoggerConfig } from './utils/logger.js';
+export { Logger, createLogger, getLogCollector, resetLogCollector, LogCollector } from './utils/logger.js';
+export type { LogLevel, LoggerConfig, LogEntry as StructuredLogEntry, LogFilter } from './utils/logger.js';
+
+// ─── Model Management ─────────────────────────────────────────────────────────
+export { ModelManager, getModelManager, resetModelManager } from './utils/model-manager.js';
+export type { ModelInfo, ProviderGroup } from './utils/model-manager.js';
+export {
+  PROVIDER_CATALOG,
+  findModelInfo,
+  getDefaultModelForProvider,
+  toQualifiedId,
+  parseQualifiedId,
+  costLabel,
+  speedLabel,
+} from './utils/model-catalog.js';
+export type { ModelSpeed, ModelCost } from './utils/model-catalog.js';
 
 // ─── Auth（外部服务凭据管理）────────────────────────────────────────────────
 export { AuthManager } from './auth/auth-manager.js';

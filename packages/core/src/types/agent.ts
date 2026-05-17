@@ -59,6 +59,12 @@ export interface AgentDefinition {
 
   /** 当前状态 */
   status: AgentStatus;
+
+  /**
+   * Agent 的默认模型（来自 config.yaml 的 model 字段，qualified ID 格式: provider/model-id）
+   * 优先级：Task 指定 > Agent 默认 > 系统默认
+   */
+  readonly defaultModel?: string;
 }
 
 /** Agent 运行时实例（对应一次 session 的生命周期） */

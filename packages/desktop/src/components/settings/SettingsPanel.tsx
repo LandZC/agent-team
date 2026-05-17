@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from "react";
-import { X, Sun, Moon, Save } from "lucide-react";
+import { X, Sun, Moon, Save, Key } from "lucide-react";
 import { clsx } from "clsx";
 import { Select } from "../ui/Input";
 import { Button } from "../ui/Button";
 import { useStore } from "../../store";
+import { ModelSelector } from "../ui/ModelSelector";
 import type { Settings } from "../../types";
 
 interface SettingsPanelProps {
@@ -11,12 +12,7 @@ interface SettingsPanelProps {
   onClose: () => void;
 }
 
-const MODEL_OPTIONS = [
-  { value: "claude-sonnet-4", label: "Claude Sonnet 4" },
-  { value: "claude-opus-4", label: "Claude Opus 4" },
-  { value: "gpt-4o", label: "GPT-4o" },
-  { value: "gemini-1.5-pro", label: "Gemini 1.5 Pro" },
-];
+// 模型选项已由 ModelSelector 组件接管，不需要这里的静态列表
 
 const LOG_LEVEL_OPTIONS = [
   { value: "debug", label: "Debug" },
@@ -58,10 +54,11 @@ export function SettingsPanel({ isOpen, onClose }: SettingsPanelProps) {
   const { settings, saveSettings, theme, setTheme } = useStore();
   const [form, setForm] = useState<Settings>({
     theme: "dark",
-    default_model: "claude-sonnet-4",
+    default_model: "anthropic/claude-sonnet-4-20250514",
     api_key: "",
     log_level: "info",
     auto_assign: true,
+    api_keys: {},
   });
   const [activeSection, setActiveSection] = useState("general");
   const [loading, setLoading] = useState(false);
@@ -202,23 +199,59 @@ export function SettingsPanel({ isOpen, onClose }: SettingsPanelProps) {
 
           {activeSection === "model" && (
             <div className="flex flex-col gap-6">
-              <Select
-                label="Default Model"
-                value={form.default_model}
-                onChange={(e) => setForm((f) => ({ ...f, default_model: e.target.value }))}
-                options={MODEL_OPTIONS}
-              />
+              {/* 默认模型选择器 */}
               <div>
                 <label className="text-[12px] font-medium text-text-secondary uppercase tracking-wide block mb-2">
-                  API Key
+                  Default Model
                 </label>
-                <input
-                  type="password"
-                  value={form.api_key}
-                  onChange={(e) => setForm((f) => ({ ...f, api_key: e.target.value }))}
-                  placeholder="sk-..."
-                  className="w-full bg-card border border-border hover:border-border-active focus:border-indigo rounded-md px-3 py-2 text-[14px] text-text-primary placeholder:text-text-disabled outline-none transition-colors"
+                <ModelSelector
+                  value={form.default_model || "anthropic/claude-sonnet-4-20250514"}
+                  onChange={(id) => setForm((f) => ({ ...f, default_model: id }))}
                 />
+                <p className="text-[11px] text-text-disabled mt-1.5">
+                  所有任务将默认使用此模型（可在创建任务时覆盖）
+                </p>
+              </div>
+
+              {/* API Keys 配置 — 多 provider */}
+              <div>
+                <label className="text-[12px] font-medium text-text-secondary uppercase tracking-wide block mb-3">
+                  API Keys
+                </label>
+                <div className="flex flex-col gap-3">
+                  {[
+                    { provider: "anthropic", label: "Anthropic", placeholder: "sk-ant-..." },
+                    { provider: "openai", label: "OpenAI", placeholder: "sk-..." },
+                    { provider: "deepseek", label: "DeepSeek", placeholder: "sk-..." },
+                  ].map(({ provider, label, placeholder }) => (
+                    <div key={provider}>
+                      <div className="flex items-center gap-2 mb-1.5">
+                        <Key size={12} className="text-text-disabled" />
+                        <span className="text-[12px] font-medium text-text-secondary">{label}</span>
+                        {(form.api_keys?.[provider] || (provider === "anthropic" && form.api_key)) && (
+                          <span className="text-[10px] px-1.5 py-0.5 bg-emerald/20 text-emerald rounded">
+                            已配置
+                          </span>
+                        )}
+                      </div>
+                      <input
+                        type="password"
+                        value={form.api_keys?.[provider] || (provider === "anthropic" ? form.api_key : "")}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setForm((f) => ({
+                            ...f,
+                            api_keys: { ...(f.api_keys ?? {}), [provider]: val },
+                            // 向后兼容：anthropic key 同时写入 api_key
+                            ...(provider === "anthropic" ? { api_key: val } : {}),
+                          }));
+                        }}
+                        placeholder={placeholder}
+                        className="w-full bg-card border border-border hover:border-border-active focus:border-indigo rounded-md px-3 py-2 text-[13px] text-text-primary placeholder:text-text-disabled outline-none transition-colors font-mono"
+                      />
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
           )}

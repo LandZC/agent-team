@@ -14,9 +14,11 @@
 
 import * as readline from 'node:readline';
 import type { AgenticOsInstance } from '@agentic-os/core';
+import { getModelManager } from '@agentic-os/core';
 import { agentsCommand } from './agents.js';
 import { sessionsCommand } from './sessions.js';
 import { statusCommand } from './status.js';
+import { modelCommand, formatCurrentModelForPrompt } from './model.js';
 import { renderTitleBox, renderSectionHeader } from '../tui/layout.js';
 
 /** CLI 选项（透传自入口解析结果） */
@@ -56,6 +58,11 @@ const SLASH_COMMANDS: Record<string, SlashHandler> = {
     return true;
   },
 
+  model: async (_app, args) => {
+    await modelCommand(args);
+    return true;
+  },
+
   help: async (_app, _args, rl) => {
     printSlashHelp(rl);
     return true;
@@ -76,11 +83,19 @@ function printSlashHelp(_rl: readline.Interface): void {
   console.log('');
   console.log('  /agents list              列出所有已注册的 Agent');
   console.log('  /agents status [id]       查看 Agent 详细状态');
+  console.log('  /agents info <id>         查看 Agent 能力、权限、工具和历史任务');
   console.log('  /agents remove <id>       从注册表注销 Agent');
   console.log('');
   console.log('  /sessions                 列出最近会话记录');
   console.log('  /sessions --agent <id>    过滤指定 Agent 的会话');
   console.log('  /sessions get <sid>       查看单个会话详情');
+  console.log('  /sessions resume <sid>    恢复历史会话，查看上次内容和状态');
+  console.log('  /sessions export          导出会话列表 [--format json|csv|markdown]');
+  console.log('');
+  console.log('  /model list               列出所有可用模型');
+  console.log('  /model set <model-id>     切换当前模型');
+  console.log('  /model info [model-id]    查看模型详情');
+  console.log('  /model reset              重置为系统默认模型');
   console.log('');
   console.log('  /status                   查看编排引擎状态');
   console.log('  /help                     显示此帮助');
@@ -167,9 +182,23 @@ export async function startCommand(
   agenticOs: AgenticOsInstance,
   options: StartOptions = {},
 ): Promise<void> {
+  // 初始化 ModelManager（使用 CLI 传入的 model/provider）
+  if (options.model && options.provider) {
+    try {
+      const { toQualifiedId } = await import('@agentic-os/core');
+      const manager = getModelManager(`${options.provider}/${options.model}`);
+      // 如果系统已有单例但配置不同，更新当前模型
+      const qualifiedId = toQualifiedId(options.provider, options.model);
+      manager.setCurrentModel(qualifiedId);
+    } catch {
+      // 忽略初始化错误，继续使用默认模型
+    }
+  }
+
   // 打印欢迎界面
+  const modelLabel = formatCurrentModelForPrompt();
   console.log('');
-  console.log(renderTitleBox('agentic-os 交互式模式', '输入任务或 /help 查看命令'));
+  console.log(renderTitleBox('agentic-os 交互式模式', `输入任务或 /help 查看命令  ${modelLabel}`));
   console.log('');
 
   // 恢复会话提示
@@ -187,10 +216,16 @@ export async function startCommand(
     return;
   }
 
+  // 动态生成包含当前模型的提示符
+  const getPrompt = () => {
+    const modelLabel = formatCurrentModelForPrompt();
+    return modelLabel ? `task ${modelLabel}> ` : 'task> ';
+  };
+
   const rl = readline.createInterface({
     input: process.stdin,
     output: process.stdout,
-    prompt: 'task> ',
+    prompt: getPrompt(),
   });
 
   rl.prompt();
@@ -213,6 +248,8 @@ export async function startCommand(
         return;
       }
       if (slashResult === true) {
+        // 切换模型后更新提示符
+        rl.setPrompt(getPrompt());
         rl.prompt();
         return;
       }

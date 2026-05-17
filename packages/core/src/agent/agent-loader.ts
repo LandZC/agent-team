@@ -14,6 +14,7 @@ import {
   listFiles,
 } from '../utils/file-utils.js';
 import { createLogger } from '../utils/logger.js';
+import { toQualifiedId } from '../utils/model-manager.js';
 
 /** Agent 加载选项 */
 export interface AgentLoadOptions {
@@ -126,7 +127,10 @@ export class AgentLoader {
     // 5. memory 目录路径（不一定存在，但 AgentDefinition 需要这个字段）
     const memoryDir = join(agentDir, 'memory');
 
-    this.logger.info(`Agent loaded: ${agentId} (role=${role}, name=${name}, skills=${skills.length})`);
+    // 6. 可选：读取 config.yaml 中的默认模型配置
+    const defaultModel = await this.loadDefaultModel(agentId, agentDir);
+
+    this.logger.info(`Agent loaded: ${agentId} (role=${role}, name=${name}, skills=${skills.length}${defaultModel ? `, model=${defaultModel}` : ''})`);
 
     return {
       id: agentId,
@@ -137,6 +141,7 @@ export class AgentLoader {
       skills,
       memoryDir,
       status: 'active',
+      defaultModel,
     };
   }
 
@@ -254,6 +259,55 @@ export class AgentLoader {
 
     this.logger.debug(`Found ${validAgents.length} agent(s) in ${this.agentsDir}`);
     return validAgents;
+  }
+
+  /**
+   * 从 config.yaml 中读取 Agent 的默认模型配置
+   *
+   * config.yaml 格式：
+   * ```yaml
+   * model:
+   *   provider: anthropic
+   *   name: claude-sonnet-4-20250514
+   * ```
+   *
+   * @param agentId - Agent ID
+   * @param agentDir - Agent 目录路径
+   * @returns qualified ID （provider/model-id），找不到则返回 undefined
+   */
+  private async loadDefaultModel(agentId: string, agentDir: string): Promise<string | undefined> {
+    const configPath = join(agentDir, 'config.yaml');
+    if (!(await fileExists(configPath))) {
+      this.logger.debug(`No config.yaml for agent ${agentId}`);
+      return undefined;
+    }
+
+    try {
+      const content = await readTextFile(configPath);
+
+      // 简单的 YAML 解析（不引入外部依赖，只读取 model.provider 和 model.name）
+      const providerMatch = content.match(/^\s+provider:\s*([^\s#]+)/m);
+      const nameMatch = content.match(/^\s+name:\s*([^\s#]+)/m);
+
+      const provider = providerMatch?.[1]?.trim();
+      const modelName = nameMatch?.[1]?.trim();
+
+      if (provider && modelName) {
+        const qualifiedId = toQualifiedId(provider, modelName);
+        this.logger.debug(`Agent ${agentId} default model: ${qualifiedId}`);
+        return qualifiedId;
+      }
+
+      // 如果只有 model.name 没有 provider，返回纯模型名（调用方需自行确定 provider）
+      if (modelName) {
+        this.logger.debug(`Agent ${agentId} has model name but no provider: ${modelName}`);
+      }
+
+      return undefined;
+    } catch (err) {
+      this.logger.warn(`Failed to parse config.yaml for agent ${agentId}: ${err instanceof Error ? err.message : String(err)}`);
+      return undefined;
+    }
   }
 
   /**
