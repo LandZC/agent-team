@@ -90,13 +90,13 @@ export interface AgentFactoryConfig {
   readonly workingDirectory?: string;
 }
 
-/** Agent 工具定义 */
-export interface AgentTool {
+/** Agent 工具描述（用于权限层日志，不与 Pi SDK 的 AgentTool 泛型冲突） */
+export interface AgentToolDescriptor {
   /** 工具名称（对应 Pi 工具系统中的 tool name） */
   readonly name: string;
 
   /** 工具描述 */
-  readonly description: string;
+  readonly description?: string;
 }
 
 // ─── 各角色允许的工具集 ───────────────────────────────────────────────────────
@@ -459,7 +459,8 @@ export class AgentFactory {
    * @param role - Agent 角色
    * @returns 该角色允许使用的工具列表
    */
-  buildToolSet(role: AgentRole, cwd?: string): AgentTool[] {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  buildToolSet(role: AgentRole, cwd?: string): any[] {
     return buildToolSetForRole(role, cwd || this.config.workingDirectory);
   }
 
