@@ -16,16 +16,27 @@
 
 import { resolve, sep } from 'node:path';
 import type { AgentRole } from '../types/agent.js';
-import type {
-  OperationType,
-  PathZone,
-  PermissionCheckRequest,
-  PermissionCheckResult,
-  PermissionMatrix,
-  PermissionRule,
-  AuditLogEntry,
+import {
+  Permission,
+  type AgentPermissionConfig,
+  type OperationType,
+  type PathZone,
+  type PermissionCheckRequest,
+  type PermissionCheckResult,
+  type PermissionMatrix,
+  type PermissionRule,
+  type AuditLogEntry,
 } from '../types/permission.js';
 import { createLogger } from '../utils/logger.js';
+
+// ─── 自定义错误 ─────────────────────────────────────────────────────────────────────
+
+export class PermissionDeniedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'PermissionDeniedError';
+  }
+}
 
 // ─── 默认权限矩阵 ─────────────────────────────────────────────────────────────
 
@@ -161,12 +172,21 @@ export class PermissionGuard {
   /** 审计日志（内存存储，可扩展为持久化） */
   private readonly auditLog: AuditLogEntry[] = [];
 
+  /** 细粒度权限配置（可选） */
+  private readonly permissionConfig?: AgentPermissionConfig;
+
   private readonly logger = createLogger('PermissionGuard');
 
-  constructor(workspacePath: string, projectPath: string, matrix?: PermissionMatrix) {
+  constructor(
+    workspacePath: string,
+    projectPath: string,
+    matrix?: PermissionMatrix,
+    permissionConfig?: AgentPermissionConfig,
+  ) {
     this.workspacePath = resolve(workspacePath);
     this.projectPath = resolve(projectPath);
     this.matrix = matrix ?? DEFAULT_PERMISSION_MATRIX;
+    this.permissionConfig = permissionConfig;
   }
 
   // ─── 核心：权限检查 ──────────────────────────────────────────────────────────
@@ -316,6 +336,143 @@ export class PermissionGuard {
     };
   }
 
+  // ─── 细粒度权限检查 API ───────────────────────────────────────────────────────────
+
+  /**
+   * 检查 Permission 枚举级别的权限
+   *
+   * 如果没有配置 permissionConfig 就跳过检查（向后兼容）。
+   * denied 优先级高于 allowed。
+   *
+   * @throws PermissionDeniedError 当权限被拒绝时
+   */
+  async checkPermission(permission: Permission): Promise<void> {
+    if (!this.permissionConfig) return;
+
+    const cfg = this.permissionConfig;
+    const isDenied  = cfg.denied.includes(permission);
+    const isAllowed = cfg.allowed.includes(permission);
+
+    this.logPermissionCheck(permission, !isDenied && isAllowed);
+
+    if (isDenied || !isAllowed) {
+      throw new PermissionDeniedError(
+        `Agent ${cfg.agentId} is not allowed to: ${permission}`,
+      );
+    }
+  }
+
+  /**
+   * 检查文件访问路径白名单
+   *
+   * 如果控件配置了 fileReadPaths/fileWritePaths，则路径必须匹配其中之一前缀。
+   *
+   * @throws PermissionDeniedError 路径不在白名单时
+   */
+  async checkFileAccess(path: string, operation: 'read' | 'write' | 'delete'): Promise<void> {
+    if (!this.permissionConfig) return;
+
+    const cfg = this.permissionConfig;
+    const normalizedPath = resolve(path).split(sep).join('/');
+
+    if (operation === 'read') {
+      const paths = cfg.fileReadPaths;
+      if (paths && paths.length > 0) {
+        const ok = paths.some((p) => normalizedPath.startsWith(resolve(p).split(sep).join('/')));
+        if (!ok) {
+          throw new PermissionDeniedError(
+            `Agent ${cfg.agentId} cannot read: ${path} (not in fileReadPaths whitelist)`,
+          );
+        }
+      }
+    } else {
+      // write 和 delete 都检查 fileWritePaths
+      const paths = cfg.fileWritePaths;
+      if (paths && paths.length > 0) {
+        const ok = paths.some((p) => normalizedPath.startsWith(resolve(p).split(sep).join('/')));
+        if (!ok) {
+          throw new PermissionDeniedError(
+            `Agent ${cfg.agentId} cannot ${operation}: ${path} (not in fileWritePaths whitelist)`,
+          );
+        }
+      }
+    }
+  }
+
+  /**
+   * 检查 bash 命令黑名单
+   *
+   * 如果命令包含任何黑名单子串，抛出错误。
+   *
+   * @throws PermissionDeniedError 命令匹配黑名单时
+   */
+  async checkBashCommand(command: string): Promise<void> {
+    if (!this.permissionConfig) return;
+
+    const forbidden = this.permissionConfig.bashCommands ?? [];
+    const matched = forbidden.find((cmd) => command.includes(cmd));
+
+    if (matched !== undefined) {
+      this.logPermissionCheck(Permission.BASH_EXECUTE, false);
+      throw new PermissionDeniedError(
+        `Agent ${this.permissionConfig.agentId} cannot execute: ${command} (forbidden command: "${matched}")`,
+      );
+    }
+  }
+
+  /**
+   * 包装工具调用：权限检查 + 审计日志 + 执行
+   *
+   * 提供标准化的工具包装层，与任务规范中 wrapTool 描述一致。
+   */
+  async wrapToolCall<T>(
+    toolName: string,
+    input: Record<string, unknown>,
+    agentId: string,
+    executor: () => Promise<T>,
+  ): Promise<T> {
+    const toolPermission = toolNameToPermission(toolName);
+
+    // 1. 枚举级权限检查
+    if (toolPermission) {
+      await this.checkPermission(toolPermission);
+    }
+
+    // 2. 细粒度路径 & 命令检查
+    const path = extractTargetPath(input);
+    if (path) {
+      const name = toolName.toLowerCase();
+      if (name.startsWith('write') || name.startsWith('edit') || name.startsWith('append')) {
+        await this.checkFileAccess(path, 'write');
+      } else if (name.startsWith('delete') || name.startsWith('remove')) {
+        await this.checkFileAccess(path, 'delete');
+      } else {
+        await this.checkFileAccess(path, 'read');
+      }
+    }
+
+    const command = input['command'] as string | undefined;
+    if (command && (toolName === 'bash' || toolName === 'execute' || toolName === 'shell')) {
+      await this.checkBashCommand(command);
+    }
+
+    // 3. 审计日志
+    this.logger.info(
+      `[AUDIT] Agent ${agentId} executing tool: ${toolName}(${JSON.stringify(input)})`,
+    );
+
+    // 4. 执行
+    try {
+      const result = await executor();
+      this.logger.info(`[AUDIT] Tool succeeded: ${toolName}`);
+      return result;
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      this.logger.error(`[AUDIT] Tool failed: ${toolName}, error: ${msg}`);
+      throw error;
+    }
+  }
+
   // ─── 审计日志 ─────────────────────────────────────────────────────────────────
 
   /**
@@ -326,6 +483,21 @@ export class PermissionGuard {
   }
 
   /**
+   * 将审计日志格式化为可读字符串（便于查询和导出）
+   */
+  formatAuditLog(): string {
+    return this.auditLog
+      .map((entry) => {
+        const ts = new Date(entry.timestamp).toISOString();
+        const args = JSON.stringify(entry.sanitizedArgs);
+        const status = entry.allowed ? 'ALLOWED' : 'DENIED';
+        const suffix = entry.reason ? ` (${entry.reason})` : '';
+        return `[${ts}] AUDIT [${entry.toolName}] agent=${entry.agentId}, role=${entry.role}, args=${args}, result=${status}${suffix}`;
+      })
+      .join('\n');
+  }
+
+  /**
    * 清空审计日志（测试或日志轮转时使用）
    */
   clearAuditLog(): void {
@@ -333,6 +505,15 @@ export class PermissionGuard {
   }
 
   // ─── 私有辅助 ─────────────────────────────────────────────────────────────────
+
+  /** 记录权限枚举检查结果到日志（轻量，不写审计日志条目） */
+  private logPermissionCheck(permission: Permission, allowed: boolean): void {
+    const agentId = this.permissionConfig?.agentId ?? 'unknown';
+    const status = allowed ? 'OK' : 'DENIED';
+    this.logger.info(
+      `Permission check: ${agentId} → ${permission} [${status}]`,
+    );
+  }
 
   private recordAudit(
     request: PermissionCheckRequest,
@@ -352,4 +533,26 @@ export class PermissionGuard {
     };
     this.auditLog.push(entry);
   }
+}
+
+// ─── 辅助：工具名 → Permission 映射 ───────────────────────────────────────────
+
+/**
+ * 将工具名映射为对应的 Permission 枚举值（用于 wrapToolCall）。
+ */
+function toolNameToPermission(toolName: string): Permission | null {
+  const name = toolName.toLowerCase();
+  if (name === 'bash' || name === 'execute' || name === 'shell' || name.startsWith('exec')) {
+    return Permission.BASH_EXECUTE;
+  }
+  if (name.startsWith('write') || name.startsWith('edit') || name.startsWith('append') || name.startsWith('patch')) {
+    return Permission.FILE_WRITE;
+  }
+  if (name.startsWith('delete') || name.startsWith('remove')) {
+    return Permission.FILE_DELETE;
+  }
+  if (name.startsWith('read') || name.startsWith('list') || name.startsWith('search')) {
+    return Permission.FILE_READ;
+  }
+  return null;
 }

@@ -48,10 +48,11 @@ export type {
   AuditLogEntry,
   PermissionMatrix,
   PermissionRule,
+  AgentPermissionConfig,
 } from './types/permission.js';
 
-// 权限矩阵常量（值导出，非类型）
-export { DEFAULT_PERMISSION_MATRIX } from './types/permission.js';
+// 权限矩阵常量 + Permission 枚举（均为值导出，非类型）
+export { DEFAULT_PERMISSION_MATRIX, Permission } from './types/permission.js';
 
 export type {
   BaseEvent,
@@ -88,7 +89,7 @@ export type { AgentFactoryConfig } from './agent/agent-factory.js';
 
 export { PromptBuilder } from './agent/prompt-builder.js';
 
-export { PermissionGuard } from './agent/permission-guard.js';
+export { PermissionGuard, PermissionDeniedError } from './agent/permission-guard.js';
 
 // ─── Module ──────────────────────────────────────────────────
 export { ModuleManager } from './module/module-manager.js';
@@ -210,7 +211,12 @@ export {
 } from './utils/path-utils.js';
 
 export { Logger, createLogger, getLogCollector, resetLogCollector, LogCollector } from './utils/logger.js';
-export type { LogLevel, LoggerConfig, LogEntry as StructuredLogEntry, LogFilter } from './utils/logger.js';
+export { persistDailyLogs, cleanupOldLogs } from './utils/logger.js';
+export type { LoggerConfig, LogPersistenceConfig } from './utils/logger.js';
+
+// Log types (re-exported from types/log.ts via logger.ts)
+export { LogLevel, LOG_LEVEL_PRIORITY } from './utils/logger.js';
+export type { LogEntry, LogFilter, LogExportFormat } from './utils/logger.js';
 
 // ─── Model Management ─────────────────────────────────────────────────────────
 export { ModelManager, getModelManager, resetModelManager } from './utils/model-manager.js';

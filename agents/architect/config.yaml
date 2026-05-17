@@ -1,4 +1,4 @@
-# ─────────────────────────────────────────────────────────────────────────────
+﻿# ─────────────────────────────────────────────────────────────────────────────
 # Agent 配置 — 架构师（architect）
 # ─────────────────────────────────────────────────────────────────────────────
 # 内容层唯一管理者。管辖 .aiworkspace/，产出和维护模块知识三件套。
@@ -59,3 +59,20 @@ skills:
     description: 架构合规审查
   - path: skills/knowledge-governance
     description: 知识治理（changelog → 三件套 → workflow）
+
+# --- 细粒度权限（P1-4 权限守卫）-----------------------------------------------
+fineGrainedPermissions:
+  allowed:
+    - file:read
+    - file:write
+    - module:create
+    - module:delete
+  denied:
+    - file:delete
+    - bash:execute
+    - bash:kill
+    - network:request
+    - network:upload
+    - agent:spawn
+  fileWritePaths:
+    - ./.aiworkspace

@@ -11,6 +11,56 @@
 
 import type { AgentRole } from './agent.js';
 
+// ─── 细粒度权限枚举 ────────────────────────────────────────────────────────────
+
+/** 细粒度权限标识符 */
+export enum Permission {
+  // 文件操作
+  FILE_READ    = 'file:read',
+  FILE_WRITE   = 'file:write',
+  FILE_DELETE  = 'file:delete',
+
+  // 执行操作
+  BASH_EXECUTE = 'bash:execute',
+  BASH_KILL    = 'bash:kill',
+
+  // 网络操作
+  NETWORK_REQUEST = 'network:request',
+  NETWORK_UPLOAD  = 'network:upload',
+
+  // 其他
+  MODULE_CREATE = 'module:create',
+  MODULE_DELETE = 'module:delete',
+  AGENT_SPAWN   = 'agent:spawn',
+}
+
+/**
+ * Agent 细粒度权限配置
+ *
+ * allowed/denied 控制 Permission 枚举级别的开关；
+ * fileReadPaths/fileWritePaths 为路径白名单（前缀匹配）；
+ * bashCommands 为命令黑名单（子串匹配）。
+ */
+export interface AgentPermissionConfig {
+  /** Agent ID */
+  agentId: string;
+
+  /** 允许的细粒度权限列表 */
+  allowed: Permission[];
+
+  /** 明确拒绝的细粒度权限列表（优先级高于 allowed） */
+  denied: Permission[];
+
+  /** 文件读取路径白名单（前缀匹配，空表示不限制） */
+  fileReadPaths?: string[];
+
+  /** 文件写入路径白名单（前缀匹配，空表示不限制） */
+  fileWritePaths?: string[];
+
+  /** 禁止执行的命令黑名单（子串匹配） */
+  bashCommands?: string[];
+}
+
 /** 操作类型 */
 export type OperationType = 'read' | 'write' | 'execute';
 

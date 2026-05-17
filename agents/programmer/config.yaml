@@ -1,4 +1,4 @@
-# ─────────────────────────────────────────────────────────────────────────────
+﻿# ─────────────────────────────────────────────────────────────────────────────
 # Agent 配置 — 程序员（programmer）
 # ─────────────────────────────────────────────────────────────────────────────
 # 一线代码匠人，按知识蓝图写出高质量代码。
@@ -55,3 +55,32 @@ permissions:
 
 # ─── 技能目录 ──────────────────────────────────────────────────────────────────
 skills: []
+
+# --- 细粒度权限（P1-4 权限守卫）-----------------------------------------------
+# allowed: 明确允许的 Permission 枚举
+# fileReadPaths: 读取路径白名单（前缀匹配）
+# fileWritePaths: 写入路径白名单（前缀匹配）
+# bashCommands: 危险命令黑名单（子串匹配）
+fineGrainedPermissions:
+  allowed:
+    - file:read
+    - file:write
+    - bash:execute
+    - bash:kill
+  denied:
+    - file:delete
+    - network:request
+    - network:upload
+    - module:delete
+    - agent:spawn
+  fileReadPaths:
+    - ./src
+    - ./docs
+    - ./package.json
+  fileWritePaths:
+    - ./src
+    - ./output
+  bashCommands:
+    - rm -rf
+    - sudo
+    - reboot
