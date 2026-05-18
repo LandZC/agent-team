@@ -1,0 +1,1321 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>俄罗斯方块</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #0d0d1a;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+    font-family: 'Segoe UI', 'Arial', sans-serif;
+    color: #e0e0e0;
+    overflow: hidden;
+  }
+
+  #wrapper {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+
+  h1 {
+    font-size: 2rem;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    background: linear-gradient(90deg, #00ffff, #aa00ff, #ff7f00);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    text-shadow: none;
+    filter: drop-shadow(0 0 8px #aa00ff88);
+  }
+
+  #game-area {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  /* 侧边栏通用 */
+  .sidebar {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 120px;
+  }
+
+  .panel {
+    background: #12122a;
+    border: 1px solid #2a2a50;
+    border-radius: 6px;
+    padding: 8px 10px;
+  }
+
+  .panel-label {
+    font-size: 0.65rem;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: #6060a0;
+    margin-bottom: 6px;
+  }
+
+  .panel-value {
+    font-size: 1.3rem;
+    font-weight: bold;
+    color: #e0e0ff;
+    letter-spacing: 0.05em;
+  }
+
+  .panel-value.hi {
+    font-size: 1rem;
+    color: #ffcc00;
+  }
+
+  /* Canvas 容器 */
+  #canvas-wrap {
+    position: relative;
+    border: 2px solid #2a2a50;
+    border-radius: 4px;
+    box-shadow: 0 0 30px #00ffff22, 0 0 60px #aa00ff11;
+  }
+
+  #gameCanvas {
+    display: block;
+    background: #0a0a1a;
+  }
+
+  /* 遮罩层（暂停/结束） */
+  #overlay {
+    display: none;
+    position: absolute;
+    inset: 0;
+    background: rgba(0,0,0,0.75);
+    border-radius: 2px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+  }
+
+  #overlay.visible { display: flex; }
+
+  #overlay-title {
+    font-size: 2rem;
+    font-weight: bold;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+  }
+
+  #overlay-title.paused { color: #00ffff; }
+  #overlay-title.over   { color: #ff4444; }
+  #overlay-title.idle   { color: #aa00ff; }
+
+  #overlay-sub {
+    font-size: 0.85rem;
+    color: #a0a0c0;
+    letter-spacing: 0.1em;
+    text-align: center;
+    line-height: 1.8;
+  }
+
+  .btn {
+    background: transparent;
+    border: 1px solid #4040a0;
+    color: #c0c0ff;
+    padding: 8px 24px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 0.85rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    transition: background 0.15s, border-color 0.15s;
+  }
+
+  .btn:hover {
+    background: #2020508a;
+    border-color: #8080ff;
+    color: #ffffff;
+  }
+
+  /* 控制说明 */
+  #controls {
+    font-size: 0.65rem;
+    color: #404070;
+    text-align: center;
+    line-height: 1.9;
+    letter-spacing: 0.05em;
+  }
+
+  /* Next 预览 canvas */
+  #nextCanvas {
+    display: block;
+    background: transparent;
+  }
+
+  /* Hold canvas */
+  #holdCanvas {
+    display: block;
+    background: transparent;
+  }
+</style>
+</head>
+<body>
+<div id="wrapper">
+  <h1>Tetris</h1>
+  <div id="game-area">
+
+    <!-- 左侧面板 -->
+    <div class="sidebar">
+      <div class="panel">
+        <div class="panel-label">Hold</div>
+        <canvas id="holdCanvas" width="100" height="80"></canvas>
+      </div>
+      <div class="panel">
+        <div class="panel-label">Score</div>
+        <div class="panel-value" id="ui-score">0</div>
+      </div>
+      <div class="panel">
+        <div class="panel-label">Best</div>
+        <div class="panel-value hi" id="ui-hiscore">0</div>
+      </div>
+      <div class="panel">
+        <div class="panel-label">Level</div>
+        <div class="panel-value" id="ui-level">1</div>
+      </div>
+      <div class="panel">
+        <div class="panel-label">Lines</div>
+        <div class="panel-value" id="ui-lines">0</div>
+      </div>
+      <div class="panel" id="combo-panel" style="display:none">
+        <div class="panel-label">Combo</div>
+        <div class="panel-value" id="ui-combo" style="color:#ff7f00">×0</div>
+      </div>
+    </div>
+
+    <!-- 主棋盘 -->
+    <div id="canvas-wrap">
+      <canvas id="gameCanvas"></canvas>
+      <div id="overlay">
+        <div id="overlay-title"></div>
+        <div id="overlay-sub"></div>
+        <button class="btn" id="overlay-btn"></button>
+      </div>
+    </div>
+
+    <!-- 右侧面板 -->
+    <div class="sidebar">
+      <div class="panel">
+        <div class="panel-label">Next</div>
+        <canvas id="nextCanvas" width="100" height="280"></canvas>
+      </div>
+      <div class="panel" style="margin-top:auto">
+        <div id="controls">
+          ← → 移动<br>
+          ↑ / X 旋转<br>
+          ↓ 软降<br>
+          空格 硬降<br>
+          C Hold<br>
+          P 暂停<br>
+          R 重置
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+'use strict';
+
+// ═══════════════════════════════════════════════════════════
+// ① TETROMINO — 纯数据层，零依赖
+// ═══════════════════════════════════════════════════════════
+const Tetromino = (() => {
+  // 每种方块4个旋转态，每态4个格子坐标 [row, col] 相对pivot
+  const SHAPES = {
+    I: [
+      [[-1,0],[-1,1],[-1,2],[-1,3]],
+      [[0,2],[1,2],[2,2],[3,2]],
+      [[2,0],[2,1],[2,2],[2,3]],
+      [[0,1],[1,1],[2,1],[3,1]],
+    ],
+    O: [
+      [[0,0],[0,1],[1,0],[1,1]],
+      [[0,0],[0,1],[1,0],[1,1]],
+      [[0,0],[0,1],[1,0],[1,1]],
+      [[0,0],[0,1],[1,0],[1,1]],
+    ],
+    T: [
+      [[0,0],[0,1],[0,2],[1,1]],
+      [[0,1],[1,1],[2,1],[1,0]],
+      [[1,0],[1,1],[1,2],[0,1]],
+      [[0,0],[1,0],[2,0],[1,1]],
+    ],
+    S: [
+      [[0,1],[0,2],[1,0],[1,1]],
+      [[0,0],[1,0],[1,1],[2,1]],
+      [[0,1],[0,2],[1,0],[1,1]],
+      [[0,0],[1,0],[1,1],[2,1]],
+    ],
+    Z: [
+      [[0,0],[0,1],[1,1],[1,2]],
+      [[0,1],[1,0],[1,1],[2,0]],
+      [[0,0],[0,1],[1,1],[1,2]],
+      [[0,1],[1,0],[1,1],[2,0]],
+    ],
+    J: [
+      [[0,0],[1,0],[1,1],[1,2]],
+      [[0,0],[0,1],[1,0],[2,0]],
+      [[0,0],[0,1],[0,2],[1,2]],
+      [[0,1],[1,1],[2,0],[2,1]],
+    ],
+    L: [
+      [[0,2],[1,0],[1,1],[1,2]],
+      [[0,0],[1,0],[2,0],[2,1]],
+      [[0,0],[0,1],[0,2],[1,0]],
+      [[0,0],[0,1],[1,1],[2,1]],
+    ],
+  };
+
+  const COLORS = {
+    I: '#00EFEF',
+    O: '#EFD700',
+    T: '#AA00EF',
+    S: '#00CC00',
+    Z: '#EF2020',
+    J: '#2020EF',
+    L: '#EF8800',
+  };
+
+  // SRS Wall Kick 偏移候选（非I型）
+  // key: "fromRot->toRot"
+  const WALL_KICKS = {
+    '0->1': [[0,0],[0,-1],[1,-1],[-2,0],[-2,-1]],
+    '1->0': [[0,0],[0,1],[-1,1],[2,0],[2,1]],
+    '1->2': [[0,0],[0,1],[-1,1],[2,0],[2,1]],
+    '2->1': [[0,0],[0,-1],[1,-1],[-2,0],[-2,-1]],
+    '2->3': [[0,0],[0,1],[1,1],[-2,0],[-2,1]],
+    '3->2': [[0,0],[0,-1],[-1,-1],[2,0],[2,-1]],
+    '3->0': [[0,0],[0,-1],[-1,-1],[2,0],[2,-1]],
+    '0->3': [[0,0],[0,1],[-1,1],[2,0],[2,1]],
+  };
+
+  // I型 SRS Wall Kick
+  const WALL_KICKS_I = {
+    '0->1': [[0,0],[0,-2],[0,1],[-1,-2],[2,1]],
+    '1->0': [[0,0],[0,2],[0,-1],[2,2],[-1,-1]],
+    '1->2': [[0,0],[0,-1],[0,2],[2,-1],[-1,2]],
+    '2->1': [[0,0],[0,1],[0,-2],[-2,1],[1,-2]],
+    '2->3': [[0,0],[0,2],[0,-1],[-1,2],[2,-1]],
+    '3->2': [[0,0],[0,-2],[0,1],[1,-2],[-2,1]],
+    '3->0': [[0,0],[0,1],[0,-2],[2,1],[-1,-2]],
+    '0->3': [[0,0],[0,-1],[0,2],[-2,-1],[1,2]],
+  };
+
+  const TYPES = ['I','O','T','S','Z','J','L'];
+
+  // 7-bag
+  let bag = [];
+
+  function shuffle(arr) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  function refillBag() {
+    bag = shuffle(TYPES);
+  }
+
+  function ensureBag(n) {
+    while (bag.length < n) {
+      bag = bag.concat(shuffle(TYPES));
+    }
+  }
+
+  return {
+    getShape(type, rotation) {
+      return SHAPES[type][rotation & 3];
+    },
+    getColor(type) {
+      return COLORS[type];
+    },
+    getWallKicks(type, from, to) {
+      const key = `${from}->${to}`;
+      if (type === 'I') return WALL_KICKS_I[key] || [[0,0]];
+      return WALL_KICKS[key] || [[0,0]];
+    },
+    nextFromBag() {
+      ensureBag(1);
+      return bag.shift();
+    },
+    peekBag(n) {
+      ensureBag(n);
+      return bag.slice(0, n);
+    },
+    resetBag() {
+      bag = [];
+    },
+  };
+})();
+
+
+// ═══════════════════════════════════════════════════════════
+// ② BOARD — 棋盘物理模拟层
+// ═══════════════════════════════════════════════════════════
+const Board = (() => {
+  const ROWS = 20;
+  const COLS = 10;
+  const SPAWN_ROW = 0; // pivot行（方块从顶部生成）
+
+  let grid = [];        // grid[row][col] = color|null
+  let activePiece = null;
+
+  function createGrid() {
+    return Array.from({length: ROWS}, () => Array(COLS).fill(null));
+  }
+
+  function canPlace(type, rotation, pivotRow, pivotCol) {
+    const cells = Tetromino.getShape(type, rotation);
+    for (const [dr, dc] of cells) {
+      const r = pivotRow + dr;
+      const c = pivotCol + dc;
+      if (r >= ROWS) return false;
+      if (c < 0 || c >= COLS) return false;
+      if (r >= 0 && grid[r][c] !== null) return false;
+      // r < 0 是顶部隐藏区，允许（spawn时方块可在上方）
+    }
+    return true;
+  }
+
+  function getAbsoluteCells(piece) {
+    return Tetromino.getShape(piece.type, piece.rotation)
+      .map(([dr, dc]) => [piece.pivotRow + dr, piece.pivotCol + dc]);
+  }
+
+  return {
+    ROWS,
+    COLS,
+
+    init() {
+      grid = createGrid();
+      activePiece = null;
+    },
+
+    spawnPiece(type) {
+      // pivot 放在第0行，水平居中
+      const pivotRow = SPAWN_ROW;
+      const pivotCol = Math.floor(COLS / 2) - 1;
+      if (!canPlace(type, 0, pivotRow, pivotCol)) {
+        // 无法放置 = 游戏结束
+        activePiece = { type, rotation: 0, pivotRow, pivotCol };
+        return false;
+      }
+      activePiece = { type, rotation: 0, pivotRow, pivotCol };
+      return true;
+    },
+
+    moveLeft() {
+      if (!activePiece) return false;
+      const { type, rotation, pivotRow, pivotCol } = activePiece;
+      if (canPlace(type, rotation, pivotRow, pivotCol - 1)) {
+        activePiece.pivotCol -= 1;
+        return true;
+      }
+      return false;
+    },
+
+    moveRight() {
+      if (!activePiece) return false;
+      const { type, rotation, pivotRow, pivotCol } = activePiece;
+      if (canPlace(type, rotation, pivotRow, pivotCol + 1)) {
+        activePiece.pivotCol += 1;
+        return true;
+      }
+      return false;
+    },
+
+    moveDown() {
+      if (!activePiece) return false;
+      const { type, rotation, pivotRow, pivotCol } = activePiece;
+      if (canPlace(type, rotation, pivotRow + 1, pivotCol)) {
+        activePiece.pivotRow += 1;
+        return true;
+      }
+      return false;
+    },
+
+    hardDrop() {
+      if (!activePiece) return 0;
+      let dropped = 0;
+      while (this.moveDown()) dropped++;
+      return dropped;
+    },
+
+    rotate(dir) {
+      if (!activePiece) return false;
+      const { type, rotation, pivotRow, pivotCol } = activePiece;
+      const newRot = ((rotation + dir) % 4 + 4) % 4;
+      const kicks = Tetromino.getWallKicks(type, rotation, newRot);
+      for (const [dr, dc] of kicks) {
+        if (canPlace(type, newRot, pivotRow + dr, pivotCol + dc)) {
+          activePiece.rotation = newRot;
+          activePiece.pivotRow += dr;
+          activePiece.pivotCol += dc;
+          return true;
+        }
+      }
+      return false;
+    },
+
+    lockAndClear() {
+      if (!activePiece) return { linesCleared: 0, clearedRows: [], isGameOver: false };
+
+      // 写入 grid
+      const color = Tetromino.getColor(activePiece.type);
+      for (const [r, c] of getAbsoluteCells(activePiece)) {
+        if (r >= 0 && r < ROWS && c >= 0 && c < COLS) {
+          grid[r][c] = color;
+        }
+      }
+
+      // 检测满行
+      const clearedRows = [];
+      for (let r = 0; r < ROWS; r++) {
+        if (grid[r].every(cell => cell !== null)) {
+          clearedRows.push(r);
+        }
+      }
+
+      // 消行（逆序删除，避免行号偏移）
+      for (let i = clearedRows.length - 1; i >= 0; i--) {
+        grid.splice(clearedRows[i], 1);
+      }
+      // 在顶部补入等量空行
+      for (let i = 0; i < clearedRows.length; i++) {
+        grid.unshift(Array(COLS).fill(null));
+      }
+
+      // 检测游戏结束：顶部两行有格子被占
+      const isGameOver = grid[0].some(c => c !== null) || grid[1].some(c => c !== null);
+
+      activePiece = null;
+
+      return { linesCleared: clearedRows.length, clearedRows, isGameOver };
+    },
+
+    getGhostRow() {
+      if (!activePiece) return null;
+      const { type, rotation, pivotRow, pivotCol } = activePiece;
+      let gr = pivotRow;
+      while (canPlace(type, rotation, gr + 1, pivotCol)) gr++;
+      return gr;
+    },
+
+    getSnapshot() {
+      let pieceInfo = null;
+      if (activePiece) {
+        pieceInfo = {
+          type: activePiece.type,
+          rotation: activePiece.rotation,
+          pivotRow: activePiece.pivotRow,
+          pivotCol: activePiece.pivotCol,
+          cells: getAbsoluteCells(activePiece),
+          color: Tetromino.getColor(activePiece.type),
+        };
+      }
+      return {
+        grid,   // 直接引用（renderer只读）
+        activePiece: pieceInfo,
+        ghostRow: this.getGhostRow(),
+      };
+    },
+
+    isGameOver() {
+      return grid[0].some(c => c !== null) || grid[1].some(c => c !== null);
+    },
+
+    // 仅清除活跃块，保留已锁定的格子（Hold功能用）
+    clearActivePiece() {
+      activePiece = null;
+    },
+  };
+})();
+
+
+// ═══════════════════════════════════════════════════════════
+// ③ SCORING — 纯计算层
+// ═══════════════════════════════════════════════════════════
+const Scoring = (() => {
+  const BASE_SCORE = [0, 100, 300, 500, 800];
+
+  // 下落间隔毫秒，等级1-20
+  const DROP_INTERVALS = [
+    800, 720, 630, 550, 470,
+    380, 300, 220, 140,  80,
+     80,  80,  80,  80,  80,
+     50,  50,  50,  30,  20,
+  ];
+
+  const HI_SCORE_KEY = 'tetris_hiscore';
+
+  let state = { score: 0, level: 1, totalLines: 0, combo: 0, hiScore: 0 };
+
+  function loadHiScore() {
+    try { return parseInt(localStorage.getItem(HI_SCORE_KEY) || '0', 10); } catch { return 0; }
+  }
+
+  function saveHiScore(s) {
+    try { localStorage.setItem(HI_SCORE_KEY, String(s)); } catch {}
+  }
+
+  function checkHiScore() {
+    if (state.score > state.hiScore) {
+      state.hiScore = state.score;
+      saveHiScore(state.hiScore);
+    }
+  }
+
+  return {
+    reset() {
+      state = { score: 0, level: 1, totalLines: 0, combo: 0, hiScore: loadHiScore() };
+    },
+
+    addLinesCleared(lines) {
+      if (lines === 0) {
+        state.combo = 0;
+        return;
+      }
+      // 消行得分（等级乘数）
+      const base = BASE_SCORE[lines] || 0;
+      state.score += base * state.level;
+
+      // 连消奖励
+      state.combo += 1;
+      state.score += 50 * state.combo * state.level;
+
+      // 累计行数 & 升级
+      state.totalLines += lines;
+      const newLevel = Math.min(20, Math.floor(state.totalLines / 10) + 1);
+      state.level = newLevel;
+
+      checkHiScore();
+    },
+
+    addSoftDrop(cells) {
+      state.score += cells;
+      checkHiScore();
+    },
+
+    addHardDrop(cells) {
+      state.score += cells * 2;
+      checkHiScore();
+    },
+
+    getState() {
+      return Object.freeze({ ...state });
+    },
+
+    getDropInterval() {
+      const idx = Math.min(state.level - 1, DROP_INTERVALS.length - 1);
+      return DROP_INTERVALS[idx];
+    },
+  };
+})();
+
+
+// ═══════════════════════════════════════════════════════════
+// ④ GAME STATE — 状态机 + 主循环
+// ═══════════════════════════════════════════════════════════
+const GameState = (() => {
+  const PHASE = { IDLE: 'IDLE', PLAYING: 'PLAYING', PAUSED: 'PAUSED', OVER: 'OVER' };
+
+  let phase = PHASE.IDLE;
+  let rafId = null;
+  let lastTs = 0;
+  let dropAcc = 0;
+
+  // 锁定延迟
+  const LOCK_DELAY = 500;
+  const LOCK_DELAY_MAX_RESETS = 15;
+  let lockTimer = 0;
+  let lockResets = 0;
+  let awaitingLock = false;
+
+  // 预览队列（显示3个）
+  let nextPieces = [];
+
+  // Hold
+  let holdPiece = null;
+  let holdUsed = false;
+
+  // 消行动画触发（传给renderer）
+  let pendingClearedRows = [];
+
+  function spawnNext() {
+    const type = nextPieces.shift();
+    nextPieces.push(Tetromino.nextFromBag());
+    const ok = Board.spawnPiece(type);
+    holdUsed = false;
+    awaitingLock = false;
+    lockTimer = 0;
+    lockResets = 0;
+    if (!ok) {
+      transitionTo(PHASE.OVER);
+    }
+  }
+
+  function transitionTo(p) {
+    phase = p;
+  }
+
+  function tick(ts) {
+    if (phase !== PHASE.PLAYING) return;
+
+    const dt = ts - lastTs;
+    lastTs = ts;
+
+    // DAS/ARR 由 Input.update 处理
+    Input.update(dt);
+
+    if (awaitingLock) {
+      lockTimer += dt;
+      if (lockTimer >= LOCK_DELAY) {
+        doLock();
+        if (phase !== PHASE.OVER) {
+          rafId = requestAnimationFrame(tick);
+        }
+        return;
+      }
+    } else {
+      dropAcc += dt;
+      const interval = Scoring.getDropInterval();
+      if (dropAcc >= interval) {
+        dropAcc -= interval;
+        const moved = Board.moveDown();
+        if (!moved) {
+          // 触底 → 开始锁定延迟
+          awaitingLock = true;
+          lockTimer = 0;
+          lockResets = 0;
+        }
+      }
+    }
+
+    // 渲染
+    const snap = getSnapshot();
+    Renderer.draw(snap, ts, pendingClearedRows);
+    pendingClearedRows = [];
+
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function doLock() {
+    const result = Board.lockAndClear();
+    Scoring.addLinesCleared(result.linesCleared);
+
+    if (result.linesCleared > 0) {
+      pendingClearedRows = result.clearedRows.slice();
+    }
+
+    // 更新UI
+    updateUI();
+
+    if (result.isGameOver || Board.isGameOver()) {
+      transitionTo(PHASE.OVER);
+      const snap = getSnapshot();
+      Renderer.draw(snap, performance.now(), []);
+      showOverlay();
+      return;
+    }
+
+    spawnNext();
+    awaitingLock = false;
+    lockTimer = 0;
+  }
+
+  function resetLockDelay() {
+    if (awaitingLock && lockResets < LOCK_DELAY_MAX_RESETS) {
+      lockTimer = 0;
+      lockResets++;
+    }
+  }
+
+  function updateUI() {
+    const s = Scoring.getState();
+    document.getElementById('ui-score').textContent = s.score;
+    document.getElementById('ui-hiscore').textContent = s.hiScore;
+    document.getElementById('ui-level').textContent = s.level;
+    document.getElementById('ui-lines').textContent = s.totalLines;
+
+    const comboPanel = document.getElementById('combo-panel');
+    if (s.combo > 1) {
+      comboPanel.style.display = '';
+      document.getElementById('ui-combo').textContent = `×${s.combo}`;
+    } else {
+      comboPanel.style.display = 'none';
+    }
+  }
+
+  function showOverlay() {
+    const overlay = document.getElementById('overlay');
+    const title = document.getElementById('overlay-title');
+    const sub = document.getElementById('overlay-sub');
+    const btn = document.getElementById('overlay-btn');
+
+    if (phase === PHASE.IDLE) {
+      overlay.className = 'visible';
+      title.className = 'idle';
+      title.textContent = 'TETRIS';
+      sub.textContent = '按下开始游戏\n方向键移动  ↑旋转  空格硬降';
+      btn.textContent = '开 始';
+      btn.onclick = () => GameState.start();
+    } else if (phase === PHASE.PAUSED) {
+      overlay.className = 'visible';
+      title.className = 'paused';
+      title.textContent = 'PAUSED';
+      sub.textContent = '按 P 继续游戏';
+      btn.textContent = '继 续';
+      btn.onclick = () => GameState.resume();
+    } else if (phase === PHASE.OVER) {
+      overlay.className = 'visible';
+      title.className = 'over';
+      title.textContent = 'GAME OVER';
+      const s = Scoring.getState();
+      sub.textContent = `得分：${s.score}\n等级：${s.level}  消行：${s.totalLines}`;
+      btn.textContent = '再来一局';
+      btn.onclick = () => GameState.restart();
+    }
+  }
+
+  function hideOverlay() {
+    document.getElementById('overlay').className = '';
+  }
+
+  function getSnapshot() {
+    return {
+      phase,
+      board: Board.getSnapshot(),
+      scoring: Scoring.getState(),
+      nextPieces: nextPieces.slice(),
+      holdPiece,
+    };
+  }
+
+  return {
+    start() {
+      Tetromino.resetBag();
+      Board.init();
+      Scoring.reset();
+
+      // 预填3个预览
+      nextPieces = [
+        Tetromino.nextFromBag(),
+        Tetromino.nextFromBag(),
+        Tetromino.nextFromBag(),
+        Tetromino.nextFromBag(),
+      ];
+      holdPiece = null;
+      holdUsed = false;
+      dropAcc = 0;
+      awaitingLock = false;
+
+      spawnNext();
+      transitionTo(PHASE.PLAYING);
+      hideOverlay();
+      updateUI();
+
+      lastTs = performance.now();
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(tick);
+    },
+
+    pause() {
+      if (phase !== PHASE.PLAYING) return;
+      transitionTo(PHASE.PAUSED);
+      if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+      showOverlay();
+    },
+
+    resume() {
+      if (phase !== PHASE.PAUSED) return;
+      transitionTo(PHASE.PLAYING);
+      hideOverlay();
+      lastTs = performance.now();
+      rafId = requestAnimationFrame(tick);
+    },
+
+    restart() {
+      if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+      this.start();
+    },
+
+    dispatch(action) {
+      if (action === 'PAUSE') {
+        if (phase === PHASE.PLAYING) this.pause();
+        else if (phase === PHASE.PAUSED) this.resume();
+        return;
+      }
+      if (action === 'RESTART') {
+        this.restart();
+        return;
+      }
+      if (phase !== PHASE.PLAYING) return;
+
+      switch (action) {
+        case 'MOVE_LEFT':
+          if (Board.moveLeft()) resetLockDelay();
+          break;
+        case 'MOVE_RIGHT':
+          if (Board.moveRight()) resetLockDelay();
+          break;
+        case 'SOFT_DROP':
+          if (Board.moveDown()) {
+            Scoring.addSoftDrop(1);
+            dropAcc = 0;
+            awaitingLock = false;
+          } else {
+            awaitingLock = true;
+          }
+          updateUI();
+          break;
+        case 'HARD_DROP': {
+          const cells = Board.hardDrop();
+          Scoring.addHardDrop(cells);
+          dropAcc = 0;
+          updateUI();
+          doLock();
+          break;
+        }
+        case 'ROTATE_CW':
+          if (Board.rotate(1)) resetLockDelay();
+          break;
+        case 'ROTATE_CCW':
+          if (Board.rotate(-1)) resetLockDelay();
+          break;
+        case 'HOLD': {
+          if (holdUsed) break;
+          const curType = Board.getSnapshot().activePiece?.type;
+          if (!curType) break;
+          Board.clearActivePiece(); // 只清活跃块，不动已锁定格子
+          if (holdPiece === null) {
+            // 第一次 hold：存当前，生成预览队列的下一个
+            holdPiece = curType;
+            spawnNext();
+          } else {
+            // 交换：hold区换出，当前方块进hold
+            const swapped = holdPiece;
+            holdPiece = curType;
+            Board.spawnPiece(swapped);
+          }
+          holdUsed = true;
+          awaitingLock = false;
+          lockTimer = 0;
+          break;
+        }
+      }
+    },
+
+    getSnapshot,
+    getPhase() { return phase; },
+    isIdle() { return phase === PHASE.IDLE; },
+
+    showInitOverlay() { showOverlay(); },
+  };
+})();
+
+
+// ═══════════════════════════════════════════════════════════
+// ⑤ RENDERER — Canvas 2D 渲染层
+// ═══════════════════════════════════════════════════════════
+const Renderer = (() => {
+  const ROWS = 20;
+  const COLS = 10;
+
+  let canvas, ctx;
+  let CELL = 30;
+  let BX = 0, BY = 0; // board origin on canvas
+
+  // 消行动画
+  let clearAnim = { rows: [], startTs: 0, duration: 180 };
+
+  function lighten(hex, amt) {
+    // amt: 0-1
+    const n = parseInt(hex.slice(1), 16);
+    let r = (n >> 16) & 0xff;
+    let g = (n >> 8) & 0xff;
+    let b = n & 0xff;
+    r = Math.min(255, r + Math.round((255 - r) * amt));
+    g = Math.min(255, g + Math.round((255 - g) * amt));
+    b = Math.min(255, b + Math.round((255 - b) * amt));
+    return `#${r.toString(16).padStart(2,'0')}${g.toString(16).padStart(2,'0')}${b.toString(16).padStart(2,'0')}`;
+  }
+
+  function darken(hex, amt) {
+    const n = parseInt(hex.slice(1), 16);
+    let r = (n >> 16) & 0xff;
+    let g = (n >> 8) & 0xff;
+    let b = n & 0xff;
+    r = Math.max(0, r - Math.round(r * amt));
+    g = Math.max(0, g - Math.round(g * amt));
+    b = Math.max(0, b - Math.round(b * amt));
+    return `#${r.toString(16).padStart(2,'0')}${g.toString(16).padStart(2,'0')}${b.toString(16).padStart(2,'0')}`;
+  }
+
+  function drawCell(x, y, color, alpha = 1.0) {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    // 主体
+    ctx.fillStyle = color;
+    ctx.fillRect(x + 1, y + 1, CELL - 2, CELL - 2);
+    // 高光（上边、左边）
+    ctx.fillStyle = lighten(color, 0.45);
+    ctx.fillRect(x + 1, y + 1, CELL - 2, 3);
+    ctx.fillRect(x + 1, y + 1, 3, CELL - 2);
+    // 阴影（下边、右边）
+    ctx.fillStyle = darken(color, 0.4);
+    ctx.fillRect(x + 1, y + CELL - 4, CELL - 2, 3);
+    ctx.fillRect(x + CELL - 4, y + 1, 3, CELL - 2);
+    ctx.restore();
+  }
+
+  function drawBackground() {
+    // 棋盘背景
+    ctx.fillStyle = '#0a0a1a';
+    ctx.fillRect(BX, BY, COLS * CELL, ROWS * CELL);
+    // 格线
+    ctx.strokeStyle = '#1a1a2e';
+    ctx.lineWidth = 0.5;
+    for (let r = 0; r <= ROWS; r++) {
+      ctx.beginPath();
+      ctx.moveTo(BX, BY + r * CELL);
+      ctx.lineTo(BX + COLS * CELL, BY + r * CELL);
+      ctx.stroke();
+    }
+    for (let c = 0; c <= COLS; c++) {
+      ctx.beginPath();
+      ctx.moveTo(BX + c * CELL, BY);
+      ctx.lineTo(BX + c * CELL, BY + ROWS * CELL);
+      ctx.stroke();
+    }
+  }
+
+  function drawLockedCells(grid) {
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        if (grid[r][c]) {
+          drawCell(BX + c * CELL, BY + r * CELL, grid[r][c]);
+        }
+      }
+    }
+  }
+
+  function drawGhost(piece, ghostRow) {
+    if (!piece || ghostRow === null) return;
+    const cells = Tetromino.getShape(piece.type, piece.rotation);
+    for (const [dr, dc] of cells) {
+      const r = ghostRow + dr;
+      const c = piece.pivotCol + dc;
+      if (r >= 0 && r < ROWS && c >= 0 && c < COLS) {
+        // 只画边框
+        ctx.save();
+        ctx.globalAlpha = 0.3;
+        ctx.strokeStyle = piece.color;
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(BX + c * CELL + 1, BY + r * CELL + 1, CELL - 2, CELL - 2);
+        ctx.restore();
+      }
+    }
+  }
+
+  function drawActivePiece(piece) {
+    if (!piece) return;
+    for (const [r, c] of piece.cells) {
+      if (r >= 0 && r < ROWS && c >= 0 && c < COLS) {
+        drawCell(BX + c * CELL, BY + r * CELL, piece.color);
+      }
+    }
+  }
+
+  function drawClearAnim(ts) {
+    if (clearAnim.rows.length === 0) return;
+    const elapsed = ts - clearAnim.startTs;
+    if (elapsed >= clearAnim.duration) {
+      clearAnim.rows = [];
+      return;
+    }
+    const alpha = 1 - elapsed / clearAnim.duration;
+    ctx.save();
+    ctx.globalAlpha = alpha * 0.85;
+    ctx.fillStyle = '#ffffff';
+    for (const r of clearAnim.rows) {
+      ctx.fillRect(BX, BY + r * CELL, COLS * CELL, CELL);
+    }
+    ctx.restore();
+  }
+
+  // 绘制小方块预览（用于Next和Hold区）
+  function drawMiniPiece(miniCtx, type, canvasW, canvasH, cellSize) {
+    miniCtx.clearRect(0, 0, canvasW, canvasH);
+    if (!type) return;
+    const cells = Tetromino.getShape(type, 0);
+    const color = Tetromino.getColor(type);
+    // 计算bounding box
+    let minR = Infinity, maxR = -Infinity, minC = Infinity, maxC = -Infinity;
+    for (const [r, c] of cells) {
+      minR = Math.min(minR, r); maxR = Math.max(maxR, r);
+      minC = Math.min(minC, c); maxC = Math.max(maxC, c);
+    }
+    const pieceW = (maxC - minC + 1) * cellSize;
+    const pieceH = (maxR - minR + 1) * cellSize;
+    const offX = Math.floor((canvasW - pieceW) / 2) - minC * cellSize;
+    const offY = Math.floor((canvasH - pieceH) / 2) - minR * cellSize;
+
+    for (const [r, c] of cells) {
+      const x = offX + c * cellSize;
+      const y = offY + r * cellSize;
+      // 主体
+      miniCtx.fillStyle = color;
+      miniCtx.fillRect(x + 1, y + 1, cellSize - 2, cellSize - 2);
+      // 高光
+      miniCtx.fillStyle = lighten(color, 0.45);
+      miniCtx.fillRect(x + 1, y + 1, cellSize - 2, 3);
+      miniCtx.fillRect(x + 1, y + 1, 3, cellSize - 2);
+      // 阴影
+      miniCtx.fillStyle = darken(color, 0.4);
+      miniCtx.fillRect(x + 1, y + cellSize - 4, cellSize - 2, 3);
+      miniCtx.fillRect(x + cellSize - 4, y + 1, 3, cellSize - 2);
+    }
+  }
+
+  return {
+    init(canvasEl) {
+      canvas = canvasEl;
+      ctx = canvas.getContext('2d');
+      this.resize();
+    },
+
+    resize() {
+      // 根据视口高度计算合适的 cell 大小
+      const maxH = window.innerHeight - 120;
+      const maxW = window.innerWidth - 300;
+      CELL = Math.max(20, Math.min(30, Math.floor(Math.min(maxH / ROWS, maxW / COLS))));
+      canvas.width = COLS * CELL;
+      canvas.height = ROWS * CELL;
+      BX = 0;
+      BY = 0;
+    },
+
+    draw(snapshot, ts, clearedRows) {
+      if (!ctx) return;
+
+      // 触发消行动画
+      if (clearedRows && clearedRows.length > 0) {
+        clearAnim.rows = clearedRows.slice();
+        clearAnim.startTs = ts;
+      }
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      drawBackground();
+      drawLockedCells(snapshot.board.grid);
+      drawGhost(snapshot.board.activePiece, snapshot.board.ghostRow);
+      drawActivePiece(snapshot.board.activePiece);
+      drawClearAnim(ts);
+
+      // Next 预览
+      const nextCanvas = document.getElementById('nextCanvas');
+      if (nextCanvas) {
+        const nc = nextCanvas.getContext('2d');
+        nc.clearRect(0, 0, nextCanvas.width, nextCanvas.height);
+        const miniCell = 18;
+        const slotH = Math.floor(nextCanvas.height / 3);
+        for (let i = 0; i < Math.min(3, snapshot.nextPieces.length); i++) {
+          // 创建临时canvas绘制单个方块
+          const tmp = document.createElement('canvas');
+          tmp.width = nextCanvas.width;
+          tmp.height = slotH;
+          drawMiniPiece(tmp.getContext('2d'), snapshot.nextPieces[i], nextCanvas.width, slotH, miniCell);
+          nc.drawImage(tmp, 0, i * slotH);
+          // 分割线
+          if (i < 2) {
+            nc.strokeStyle = '#1a1a2e';
+            nc.lineWidth = 1;
+            nc.beginPath();
+            nc.moveTo(4, (i + 1) * slotH);
+            nc.lineTo(nextCanvas.width - 4, (i + 1) * slotH);
+            nc.stroke();
+          }
+        }
+      }
+
+      // Hold 预览
+      const holdCanvas = document.getElementById('holdCanvas');
+      if (holdCanvas) {
+        const hc = holdCanvas.getContext('2d');
+        drawMiniPiece(hc, snapshot.holdPiece, holdCanvas.width, holdCanvas.height, 18);
+      }
+    },
+  };
+})();
+
+
+// ═══════════════════════════════════════════════════════════
+// ⑥ INPUT — 键盘/触控输入层
+// ═══════════════════════════════════════════════════════════
+const Input = (() => {
+  const DAS_DELAY = 167;
+  const ARR_RATE  = 33;
+
+  // DAS/ARR 只对这些动作生效
+  const DAS_ACTIONS = new Set(['MOVE_LEFT', 'MOVE_RIGHT', 'SOFT_DROP']);
+
+  const KEY_MAP = {
+    'ArrowLeft':  'MOVE_LEFT',
+    'a':          'MOVE_LEFT',
+    'A':          'MOVE_LEFT',
+    'ArrowRight': 'MOVE_RIGHT',
+    'd':          'MOVE_RIGHT',
+    'D':          'MOVE_RIGHT',
+    'ArrowDown':  'SOFT_DROP',
+    's':          'SOFT_DROP',
+    'S':          'SOFT_DROP',
+    ' ':          'HARD_DROP',
+    'ArrowUp':    'ROTATE_CW',
+    'x':          'ROTATE_CW',
+    'X':          'ROTATE_CW',
+    'w':          'ROTATE_CW',
+    'W':          'ROTATE_CW',
+    'z':          'ROTATE_CCW',
+    'Z':          'ROTATE_CCW',
+    'Control':    'ROTATE_CCW',
+    'c':          'HOLD',
+    'C':          'HOLD',
+    'p':          'PAUSE',
+    'P':          'PAUSE',
+    'Escape':     'PAUSE',
+    'r':          'RESTART',
+    'R':          'RESTART',
+  };
+
+  let dasAction = null;   // 当前正在DAS的动作
+  let dasTimer = 0;
+  let arrTimer = 0;
+  let dasActive = false;  // DAS延迟是否已经触发
+
+  // 触控
+  let touchStartX = 0, touchStartY = 0;
+
+  function onKeyDown(e) {
+    const action = KEY_MAP[e.key];
+    if (!action) return;
+    e.preventDefault();
+
+    // 立即派发一次
+    GameState.dispatch(action);
+
+    // DAS 相关动作，启动计时
+    if (DAS_ACTIONS.has(action)) {
+      dasAction = action;
+      dasTimer = DAS_DELAY;
+      arrTimer = ARR_RATE;
+      dasActive = false;
+    }
+  }
+
+  function onKeyUp(e) {
+    const action = KEY_MAP[e.key];
+    if (action === dasAction) {
+      dasAction = null;
+      dasActive = false;
+    }
+  }
+
+  function onTouchStart(e) {
+    const t = e.touches[0];
+    touchStartX = t.clientX;
+    touchStartY = t.clientY;
+  }
+
+  function onTouchEnd(e) {
+    const t = e.changedTouches[0];
+    const dx = t.clientX - touchStartX;
+    const dy = t.clientY - touchStartY;
+    const adx = Math.abs(dx), ady = Math.abs(dy);
+    if (adx < 20 && ady < 20) {
+      GameState.dispatch('ROTATE_CW');
+    } else if (ady > adx) {
+      if (dy > 50) GameState.dispatch('SOFT_DROP');
+      else if (dy < -50) GameState.dispatch('HARD_DROP');
+    } else {
+      if (dx > 30) GameState.dispatch('MOVE_RIGHT');
+      else if (dx < -30) GameState.dispatch('MOVE_LEFT');
+    }
+  }
+
+  return {
+    init() {
+      document.addEventListener('keydown', onKeyDown);
+      document.addEventListener('keyup', onKeyUp);
+      document.addEventListener('touchstart', onTouchStart, { passive: true });
+      document.addEventListener('touchend', onTouchEnd, { passive: true });
+    },
+
+    destroy() {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('keyup', onKeyUp);
+      document.removeEventListener('touchstart', onTouchStart);
+      document.removeEventListener('touchend', onTouchEnd);
+    },
+
+    update(dt) {
+      if (!dasAction) return;
+      if (!dasActive) {
+        dasTimer -= dt;
+        if (dasTimer <= 0) {
+          dasActive = true;
+          arrTimer = 0;
+        }
+      } else {
+        arrTimer -= dt;
+        if (arrTimer <= 0) {
+          arrTimer += ARR_RATE;
+          GameState.dispatch(dasAction);
+        }
+      }
+    },
+  };
+})();
+
+
+// ═══════════════════════════════════════════════════════════
+// ⑦ MAIN — 启动入口
+// ═══════════════════════════════════════════════════════════
+function main() {
+  const canvas = document.getElementById('gameCanvas');
+  Renderer.init(canvas);
+  Input.init();
+
+  // 响应窗口大小变化
+  window.addEventListener('resize', () => {
+    Renderer.resize();
+  });
+
+  // 显示初始开始界面
+  GameState.showInitOverlay();
+}
+
+document.addEventListener('DOMContentLoaded', main);
+</script>
+</body>
+</html>
