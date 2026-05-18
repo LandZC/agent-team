@@ -1,0 +1,7 @@
+{
+  "name": "core",
+  "owner": "architect",
+  "description": "Runtime engine: types, agent lifecycle, module knowledge, orchestration, session persistence, auth, and governance",
+  "keywords": ["core", "orchestration", "agent", "module", "session", "auth", "governance"],
+  "dependencies": []
+}

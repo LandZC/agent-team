@@ -1,0 +1,7 @@
+{
+  "name": "agentic-os",
+  "owner": "architect",
+  "description": "Multi-agent collaboration operating system -- monorepo root coordinating CLI and core engine packages",
+  "keywords": ["multi-agent", "orchestration", "monorepo", "llm"],
+  "dependencies": []
+}

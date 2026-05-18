@@ -1,0 +1,7 @@
+{
+  "name": "cli",
+  "owner": "architect",
+  "description": "User-facing command-line interface: argument parsing, command routing, interactive REPL, and TUI rendering",
+  "keywords": ["cli", "terminal", "commands", "tui", "interactive"],
+  "dependencies": ["packages/core"]
+}
