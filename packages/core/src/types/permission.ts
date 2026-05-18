@@ -175,6 +175,11 @@ export const DEFAULT_PERMISSION_MATRIX: PermissionMatrix = {
     { role: 'auditor',   zone: 'aiworkspace',  operations: ['read'] },
     { role: 'auditor',   zone: 'project',      operations: ['read'] },
 
+    // 程序员：workspace/aiworkspace 只读，project 读写+执行
+    { role: 'programmer', zone: 'workspace',    operations: ['read'] },
+    { role: 'programmer', zone: 'aiworkspace',  operations: ['read'] },
+    { role: 'programmer', zone: 'project',      operations: ['read', 'write', 'execute'] },
+
     // Work Agents：workspace/aiworkspace 只读，project 读写+执行
     { role: 'worker',    zone: 'workspace',    operations: ['read'] },
     { role: 'worker',    zone: 'aiworkspace',  operations: ['read'] },

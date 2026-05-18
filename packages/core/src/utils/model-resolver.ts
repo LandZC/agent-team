@@ -41,9 +41,9 @@ const ANTHROPIC_MODEL_ID_MAP: Record<string, string> = {
   'claude-3-5-haiku-20241022': 'claude-haiku-4-5',
   'claude-haiku-4-5-20251001': 'claude-haiku-4-5',
   'claude-3-haiku-20240307': 'claude-haiku-4-5',
-  // Sonnet 3.5 系列（降级到 sonnet 4-6）
-  'claude-3-5-sonnet-20241022': 'claude-sonnet-4-6',
-  'claude-3-5-sonnet-20240620': 'claude-sonnet-4-6',
+  // Sonnet 3.5 系列（保留最新的）
+  'claude-3-5-sonnet-20241022': 'claude-3-5-sonnet-20241022',
+  'claude-3-5-sonnet-20240620': 'claude-3-5-sonnet-20241022',
 };
 
 /**

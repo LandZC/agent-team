@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight, GitBranch, Layers } from "lucide-react";
 import { useStore } from "../../store";
 import { TaskCard } from "./TaskCard";
 import { TaskInput } from "./TaskInput";
-import type { Task } from "../../types";
+import type { Task, Agent } from "../../types";
 
 // ─── 依赖关系可视化辅助 ────────────────────────────────────────────────
 
@@ -47,7 +47,7 @@ interface StageGroupProps {
   stageIndex: number;
   tasks: Task[];
   allTasks: Task[];
-  agents: ReturnType<typeof useStore>["agents"];
+  agents: Agent[];
   selectedTaskId: string | null;
   selectTask: (id: string | null) => void;
 }
@@ -55,7 +55,7 @@ interface StageGroupProps {
 function StageGroup({ stageIndex, tasks, allTasks, agents, selectedTaskId, selectTask }: StageGroupProps) {
   const [expanded, setExpanded] = useState(true);
   const getAgent = (agentId: string | null) =>
-    agentId ? agents.find((a) => a.id === agentId) : undefined;
+    agentId ? agents.find((a: Agent) => a.id === agentId) : undefined;
 
   const allDone = tasks.every((t) => t.status === "completed");
   const anyFailed = tasks.some((t) => t.status === "failed");

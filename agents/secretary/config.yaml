@@ -16,7 +16,7 @@ description: >-
 # ─── LLM 配置 ──────────────────────────────────────────────────────────────────
 model:
   provider: anthropic
-  name: claude-sonnet-4-20250514
+  name: claude-3-5-sonnet-20241022
   temperature: 0.7          # 适中偏高温度，协调工作需要灵活性
   maxTokens: 8192
 

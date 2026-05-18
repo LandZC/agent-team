@@ -6,7 +6,7 @@
  * 2. 加载模块知识（内容上下文）
  * 3. 构建完整的任务 prompt（任务描述 + 依赖结果 + 模块上下文）
  * 4. 通过 AgentManager.spawnSubagent() 执行
- * 5. 包含超时控制和重试逻辑
+ * 5. 包含超时控制和重试逻辑（P1-3: 错误处理和恢复机制）
  */
 
 import type { TaskDefinition, TaskResult } from '../types/task.js';
@@ -14,6 +14,12 @@ import type { AgentManager } from '../agent/agent-manager.js';
 import type { ModuleManager } from '../module/module-manager.js';
 import type { ModuleKnowledge } from '../types/module.js';
 import { createLogger } from '../utils/logger.js';
+import {
+  classifyError,
+  isRetryableErrorType,
+  toTaskError,
+  type TaskError,
+} from '../types/error.js';
 
 const logger = createLogger('TaskRunner');
 
@@ -38,9 +44,17 @@ export interface TaskContext {
    * 失败回调（记录失败详情，用于 Desktop 重试按钮）
    * @param taskId 失败的任务 ID
    * @param attempt 第几次尝试（0 开始）
-   * @param error 错误信息
+   * @param error 错误信息（字符串形式，向后兼容）
    */
   readonly onTaskFailed?: (taskId: string, attempt: number, error: string) => void;
+
+  /**
+   * 结构化失败回调（含 TaskError 对象，用于精细的错误分析）
+   * @param taskId 失败的任务 ID
+   * @param attempt 第几次尝试（0 开始）
+   * @param taskError 结构化错误对象
+   */
+  readonly onTaskFailedStructured?: (taskId: string, attempt: number, taskError: TaskError) => void;
 }
 
 /** 默认任务执行配置 */
@@ -100,7 +114,9 @@ export class TaskRunner {
           ),
         maxRetries,
         task.id,
+        task.agentId,
         context.onTaskFailed,
+        context.onTaskFailedStructured,
       );
 
       if (result.success) {
@@ -320,18 +336,22 @@ export class TaskRunner {
    * 重试逻辑包装器
    *
    * 失败时最多重试 maxRetries 次（总执行次数 = 1 + maxRetries）。
-   * 每次重试前等待 1 秒（避免瞬时失败后立即重试）。
+   * 每次重试前使用指数退避等待（P1-3: 错误处理和恢复机制）。
    *
    * @param fn 要执行的函数
    * @param maxRetries 最大重试次数
    * @param taskId 任务 ID（用于日志）
-   * @param onFailed 可选的失败回调
+   * @param agentId Agent ID（用于错误分类日志）
+   * @param onFailed 可选的失败回调（字符串形式，向后兼容）
+   * @param onFailedStructured 可选的结构化失败回调
    */
   private async withRetry<T extends { success?: boolean; error?: string }>(
     fn: () => Promise<T>,
     maxRetries: number,
     taskId: string,
+    agentId: string,
     onFailed?: (taskId: string, attempt: number, error: string) => void,
+    onFailedStructured?: (taskId: string, attempt: number, taskError: TaskError) => void,
   ): Promise<T> {
     let lastError: unknown;
     let lastResult: T | undefined;
@@ -339,17 +359,40 @@ export class TaskRunner {
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       try {
         if (attempt > 0) {
-          logger.info(`Task ${taskId} retry attempt ${attempt}/${maxRetries}`);
           // 指数退避等待：1s, 2s, 4s…（上限 10s）
           const waitMs = Math.min(1000 * Math.pow(2, attempt - 1), 10_000);
+          logger.info(
+            `Task ${taskId} retry attempt ${attempt}/${maxRetries}` +
+            ` (waiting ${waitMs}ms, exponential backoff)`,
+          );
           await new Promise((resolve) => setTimeout(resolve, waitMs));
         }
         const result = await fn();
         // 如果结果有 success 字段且为 false，也视为失败（不抛异常的情况）
         if (result && typeof result === 'object' && 'success' in result && !result.success) {
           const errMsg = (result as any).error ?? 'unknown error (success=false)';
-          logger.warn(`Task ${taskId} attempt ${attempt + 1} returned success=false: ${errMsg}`);
+          const taskError = toTaskError(new Error(errMsg), { taskId, agentId, attempt });
+          const errorType = taskError.type;
+
+          logger.warn(
+            `Task ${taskId} attempt ${attempt + 1}/${maxRetries + 1}` +
+            ` returned success=false [${errorType}]: ${errMsg}`,
+          );
+
+          // 不可重试的错误类型：直接停止重试
+          if (!isRetryableErrorType(errorType)) {
+            logger.warn(
+              `Task ${taskId}: error type ${errorType} is not retryable, stopping retry loop`,
+            );
+            onFailed?.(taskId, attempt, errMsg);
+            onFailedStructured?.(taskId, attempt, taskError);
+            lastResult = result;
+            lastError = new Error(errMsg);
+            break;
+          }
+
           onFailed?.(taskId, attempt, errMsg);
+          onFailedStructured?.(taskId, attempt, taskError);
           lastResult = result;
           lastError = new Error(errMsg);
           continue;
@@ -358,8 +401,24 @@ export class TaskRunner {
       } catch (err) {
         lastError = err;
         const errMsg = err instanceof Error ? err.message : String(err);
-        logger.warn(`Task ${taskId} attempt ${attempt + 1} failed: ${errMsg}`);
+        const taskError = toTaskError(err, { taskId, agentId, attempt });
+        const errorType = taskError.type;
+
+        logger.warn(
+          `Task ${taskId} attempt ${attempt + 1}/${maxRetries + 1}` +
+          ` threw [${errorType}]: ${errMsg}`,
+        );
+
         onFailed?.(taskId, attempt, errMsg);
+        onFailedStructured?.(taskId, attempt, taskError);
+
+        // 不可重试的错误类型：立即停止重试
+        if (!isRetryableErrorType(errorType)) {
+          logger.warn(
+            `Task ${taskId}: error type ${errorType} is not retryable, stopping retry loop`,
+          );
+          break;
+        }
       }
     }
 

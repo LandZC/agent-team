@@ -2,13 +2,20 @@
  * agents 子命令 — Agent 管理
  *
  * 支持：
- *   agents list               — 列出所有 Agent
- *   agents status [agentId]   — 查看指定 Agent 或所有 Agent 的详细状态
- *   agents remove <agentId>   — 从注册表注销 Agent（仅内存层，不删除文件）
+ *   agents list                       — 列出所有 Agent
+ *   agents status [agentId]           — 查看指定 Agent 或所有 Agent 的详细状态
+ *   agents info <agentId>             — P1-6: 显示 Agent 详情（能力、工具、权限）
+ *   agents stats <agentId>            — P1-6: 显示 Agent 统计数据
+ *   agents tasks <agentId> [--limit N] — P1-6: 显示最近任务
+ *   agents compare <id1> <id2> [id3]  — P1-6: 多 Agent 能力对比
+ *   agents remove <agentId>           — 从注册表注销 Agent（仅内存层，不删除文件）
  *
  * 在交互模式中作为斜杠命令使用：
  *   /agents list
- *   /agents status <id>
+ *   /agents info <id>
+ *   /agents stats <id>
+ *   /agents tasks <id>
+ *   /agents compare programmer architect
  */
 
 import type { AgenticOsInstance } from '@agentic-os/core';
@@ -316,6 +323,329 @@ export async function agentsInfoCommand(
   console.log('');
 }
 
+// ─── ANSI 工具函数 ────────────────────────────────────────────────────────
+
+function bold(s: string): string { return `\x1b[1m${s}\x1b[0m`; }
+function cyan(s: string): string { return `\x1b[36m${s}\x1b[0m`; }
+function green(s: string): string { return `\x1b[32m${s}\x1b[0m`; }
+function yellow(s: string): string { return `\x1b[33m${s}\x1b[0m`; }
+function gray(s: string): string { return `\x1b[90m${s}\x1b[0m`; }
+function red(s: string): string { return `\x1b[31m${s}\x1b[0m`; }
+
+function bar(pct: number, width = 12): string {
+  const filled = Math.round((pct / 100) * width);
+  const empty = width - filled;
+  return '\u2588'.repeat(filled) + '\u2591'.repeat(empty);
+}
+
+function fmtDuration(ms: number): string {
+  if (ms < 1000) return `${ms}ms`;
+  return `${(ms / 1000).toFixed(1)}s`;
+}
+
+function fmtTimeAgo(ts: number): string {
+  const diffMs = Date.now() - ts;
+  const h = Math.floor(diffMs / 3_600_000);
+  const m = Math.floor((diffMs % 3_600_000) / 60_000);
+  if (h > 24) return `${Math.floor(h / 24)}d ago`;
+  if (h > 0) return `${h}h ago`;
+  if (m > 0) return `${m}m ago`;
+  return 'just now';
+}
+
+/** 获取 Agent 近期会话统计（从 sessionStore 拉取） */
+async function fetchAgentStats(
+  agenticOs: AgenticOsInstance,
+  agentId: string,
+  limit = 100,
+): Promise<{
+  total: number;
+  successRate: number;
+  avgDurationMs: number;
+  recentTasks: Array<{ summary: string; status: string; durationMs: number; completedAt: number }>;
+  daily: { counts: number[]; success: number[] };
+}> {
+  if (!agenticOs.sessionStore) {
+    return { total: 0, successRate: 0, avgDurationMs: 0, recentTasks: [], daily: { counts: [], success: [] } };
+  }
+
+  try {
+    const sessions = await agenticOs.sessionStore.listByAgent(agentId, limit);
+    const total = sessions.length;
+    const completed = sessions.filter((s: any) => s.status === 'completed').length;
+    const successRate = total > 0 ? Math.round((completed / total) * 100) : 0;
+
+    // 平均耗时
+    const withDuration = sessions.filter((s: any) => s.durationMs && s.durationMs > 0);
+    const avgDurationMs = withDuration.length > 0
+      ? Math.round(withDuration.reduce((sum: number, s: any) => sum + (s.durationMs ?? 0), 0) / withDuration.length)
+      : 0;
+
+    // 最近任务
+    const recentTasks = sessions.slice(0, 10).map((s: any) => ({
+      summary: (s.taskSummary ?? s.title ?? '未知任务').slice(0, 50),
+      status: s.status ?? 'unknown',
+      durationMs: s.durationMs ?? 0,
+      completedAt: s.completedAt ?? s.startedAt ?? Date.now(),
+    }));
+
+    // 最近 7 天统计
+    const counts = new Array(7).fill(0);
+    const success = new Array(7).fill(0);
+    const now = Date.now();
+    for (const s of sessions) {
+      const dayIdx = Math.floor((now - (s.startedAt ?? now)) / 86_400_000);
+      if (dayIdx >= 0 && dayIdx < 7) {
+        counts[6 - dayIdx]++;
+        if (s.status === 'completed') success[6 - dayIdx]++;
+      }
+    }
+
+    return { total, successRate, avgDurationMs, recentTasks, daily: { counts, success } };
+  } catch {
+    return { total: 0, successRate: 0, avgDurationMs: 0, recentTasks: [], daily: { counts: [], success: [] } };
+  }
+}
+
+/**
+ * agents stats <agentId> — P1-6: 显示近 7 天统计数据
+ */
+export async function agentsStatsCommand(
+  agenticOs: AgenticOsInstance,
+  agentId: string,
+): Promise<void> {
+  if (!agentId) {
+    console.error('  \u274c 用法: agents stats <agent-id>');
+    return;
+  }
+
+  console.log('');
+  console.log(renderSectionHeader(`Agent 统计: ${agentId}`, 'single'));
+  console.log('');
+
+  const agent = agenticOs.agentManager.get(agentId);
+  if (!agent) {
+    console.error(`  \u274c Agent 不存在: ${agentId}`);
+    return;
+  }
+
+  const stats = await fetchAgentStats(agenticOs, agentId);
+
+  // 概要行
+  console.log(`  ${bold(agent.name)}  (${gray(agent.role)})`);
+  console.log('');
+
+  // 7 天日期表头
+  const now = new Date();
+  const dayLabels: string[] = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(now);
+    d.setDate(d.getDate() - i);
+    dayLabels.push(`${d.getMonth() + 1}\u6708${d.getDate()}\u65e5`);
+  }
+
+  console.log(`  ${cyan('\u6700\u8fd1 7 \u5929\u7edf\u8ba1:')}`)
+  console.log('');
+
+  const header = '  ' + '日期　　　'.padEnd(10) + '任务数'.padEnd(8) + '成功'.padEnd(6) + '失败'.padEnd(6);
+  console.log(gray(header));
+  console.log(gray('  ' + '─'.repeat(36)));
+
+  for (let i = 0; i < 7; i++) {
+    const label = dayLabels[i]!;
+    const cnt = stats.daily.counts[i] ?? 0;
+    const suc = stats.daily.success[i] ?? 0;
+    const fail = cnt - suc;
+    const sucStr = suc > 0 ? green(String(suc)) : gray(String(suc));
+    const failStr = fail > 0 ? red(String(fail)) : gray(String(fail));
+    console.log(`  ${label.padEnd(10)}${String(cnt).padEnd(8)}${sucStr.padEnd(6 + 9)}${failStr}`);
+  }
+
+  console.log(gray('  ' + '─'.repeat(36)));
+
+  const totalSuc = stats.daily.success.reduce((a, b) => a + b, 0);
+  const totalCnt = stats.daily.counts.reduce((a, b) => a + b, 0);
+  const avgRate = totalCnt > 0 ? Math.round((totalSuc / totalCnt) * 100) : 0;
+  console.log(`  ${gray('7 \u5929\u6c47\u603b:')} 共 ${bold(String(totalCnt))} 个任务，平均成功率 ${green(avgRate + '%')}，平均耗时 ${yellow(fmtDuration(stats.avgDurationMs))}`);
+  console.log('');
+
+  // 能力评分
+  const skillCount = agent.skills?.length ?? 0;
+  const reliability = Math.round(stats.successRate);
+  const avgMs = stats.avgDurationMs;
+  const perfRaw = avgMs === 0 ? 100 : Math.max(0, 100 - (avgMs / 2000) * 50);
+  const performance = Math.round(Math.min(100, perfRaw));
+  const coverage = Math.round(Math.min(100, (skillCount / 10) * 100));
+  const overall = Math.round(reliability * 0.4 + performance * 0.3 + coverage * 0.3);
+
+  console.log(`  ${cyan('\u80fd\u529b\u8bc4\u5206:')}`);
+  console.log(`    \u53ef\u9760\u6027   ${bar(reliability)} ${green(reliability + '%')}`);
+  console.log(`    \u6027\u80fd\u5206   ${bar(performance)} ${yellow(performance + '%')}  (avg ${fmtDuration(avgMs)})`);
+  console.log(`    \u8986\u76d6\u9762   ${bar(coverage)} ${cyan(coverage + '%')}  (${skillCount} skills)`);
+  console.log(`    ${bold('\u603b\u4f53\u8bc4\u5206')}  ${bar(overall)} ${bold(overall + '/100')}`);
+  console.log('');
+}
+
+/**
+ * agents tasks <agentId> [--limit N] — P1-6: 显示 Agent 的最近任务
+ */
+export async function agentsTasksCommand(
+  agenticOs: AgenticOsInstance,
+  agentId: string,
+  limit = 5,
+): Promise<void> {
+  if (!agentId) {
+    console.error('  \u274c 用法: agents tasks <agent-id> [--limit N]');
+    return;
+  }
+
+  console.log('');
+  console.log(renderSectionHeader(`Agent 最近任务: ${agentId}`, 'single'));
+  console.log('');
+
+  const agent = agenticOs.agentManager.get(agentId);
+  if (!agent) {
+    console.error(`  \u274c Agent 不存在: ${agentId}`);
+    return;
+  }
+
+  const stats = await fetchAgentStats(agenticOs, agentId, limit * 2);
+
+  if (stats.recentTasks.length === 0) {
+    console.log(gray('  （暂无历史任务记录）'));
+    console.log('');
+    return;
+  }
+
+  const tasks = stats.recentTasks.slice(0, limit);
+  console.log(`  ${bold(agent.name)} 最近 ${tasks.length} 个任务：`);
+  console.log('');
+
+  tasks.forEach((task, i) => {
+    const idx = String(i + 1).padStart(2);
+    const icon = task.status === 'completed' ? green('\u2713') : red('\u2717');
+    const ago = fmtTimeAgo(task.completedAt);
+    const dur = fmtDuration(task.durationMs);
+    const statusTag = task.status === 'completed' ? green('[PASS]') : red('[FAIL]');
+    console.log(`  ${idx}. ${icon} ${statusTag} ${task.summary.padEnd(40)} ${gray(ago.padEnd(10))} ${yellow(dur)}`);
+  });
+
+  console.log('');
+  console.log(gray(`  共 ${stats.total} 个历史任务，成功率 ${stats.successRate}%`));
+  console.log('');
+}
+
+/**
+ * agents compare <id1> <id2> [...] — P1-6: 多 Agent 能力对比
+ */
+export async function agentsCompareCommand(
+  agenticOs: AgenticOsInstance,
+  agentIds: string[],
+): Promise<void> {
+  if (agentIds.length < 2) {
+    console.error('  \u274c 用法: agents compare <id1> <id2> [id3...]');
+    return;
+  }
+
+  console.log('');
+  console.log(renderSectionHeader(`Agent 能力对比`, 'single'));
+  console.log('');
+
+  // 获取所有 Agent 定义 + 统计
+  const rows: Array<{
+    id: string;
+    name: string;
+    role: string;
+    reliability: number;
+    avgDurationMs: number;
+    skillCount: number;
+    overallScore: number;
+  }> = [];
+
+  for (const agentId of agentIds) {
+    const agent = agenticOs.agentManager.get(agentId);
+    if (!agent) {
+      console.warn(`  \u26a0\ufe0f  跳过未找到的 Agent: ${agentId}`);
+      continue;
+    }
+
+    const stats = await fetchAgentStats(agenticOs, agentId);
+    const skillCount = agent.skills?.length ?? 0;
+    const avgMs = stats.avgDurationMs;
+    const perfRaw = avgMs === 0 ? 100 : Math.max(0, 100 - (avgMs / 2000) * 50);
+    const performance = Math.round(Math.min(100, perfRaw));
+    const coverage = Math.round(Math.min(100, (skillCount / 10) * 100));
+    const reliability = Math.round(stats.successRate);
+    const overall = Math.round(reliability * 0.4 + performance * 0.3 + coverage * 0.3);
+
+    rows.push({
+      id: agentId,
+      name: agent.name,
+      role: agent.role,
+      reliability,
+      avgDurationMs: avgMs,
+      skillCount,
+      overallScore: overall,
+    });
+  }
+
+  if (rows.length === 0) {
+    console.error('  \u274c 没有有效的 Agent');
+    return;
+  }
+
+  // 表头
+  const colW = 14;
+  let header = '  ' + '输入项'.padEnd(12);
+  for (const r of rows) {
+    header += r.name.slice(0, colW - 2).padEnd(colW);
+  }
+  console.log(cyan(header));
+  console.log(gray('  ' + '─'.repeat(12 + rows.length * colW)));
+
+  // 可靠性
+  let line = '  ' + '可靠性'.padEnd(12);
+  for (const r of rows) {
+    line += green(r.reliability + '%').padEnd(colW + 9);
+  }
+  console.log(line);
+
+  // 性能（平均耗时）
+  let line2 = '  ' + '平均耗时'.padEnd(12);
+  for (const r of rows) {
+    line2 += yellow(fmtDuration(r.avgDurationMs)).padEnd(colW + 9);
+  }
+  console.log(line2);
+
+  // 技能数
+  let line3 = '  ' + '技能数'.padEnd(12);
+  for (const r of rows) {
+    line3 += cyan(r.skillCount + ' skills').padEnd(colW + 9);
+  }
+  console.log(line3);
+
+  // 总体评分
+  let line4 = '  ' + bold('总体评分').padEnd(12);
+  for (const r of rows) {
+    line4 += bold(r.overallScore + '/100').padEnd(colW + 9);
+  }
+  console.log(line4);
+
+  console.log(gray('  ' + '─'.repeat(12 + rows.length * colW)));
+
+  // 推荐用途
+  console.log('');
+  console.log(gray('  推荐用途：'));
+  const byScore = [...rows].sort((a, b) => b.overallScore - a.overallScore);
+  for (const r of byScore) {
+    const rec = r.reliability >= 90 ? '高可靠性，适合关键任务'
+      : r.reliability >= 70 ? '良好可靠性，适合常规任务'
+      : '需关注，建议检查失败原因';
+    console.log(`    \u2022 ${bold(r.name)} (${r.role}): ${rec}`);
+  }
+  console.log('');
+}
+
 /**
  * agents remove <agentId> — 从内存注册表注销 Agent
  *
@@ -394,6 +724,41 @@ export async function agentsCommand(
       break;
     }
 
+    case 'stats': {
+      const agentId = subArgs[1];
+      if (!agentId) {
+        console.error('  ❌ 用法: agents stats <agent-id>');
+        return;
+      }
+      await agentsStatsCommand(agenticOs, agentId);
+      break;
+    }
+
+    case 'tasks': {
+      const agentId = subArgs[1];
+      if (!agentId) {
+        console.error('  ❌ 用法: agents tasks <agent-id> [--limit N]');
+        return;
+      }
+      let limit = 5;
+      const limitIdx = subArgs.indexOf('--limit');
+      if (limitIdx !== -1 && subArgs[limitIdx + 1]) {
+        limit = parseInt(subArgs[limitIdx + 1]!, 10) || 5;
+      }
+      await agentsTasksCommand(agenticOs, agentId, limit);
+      break;
+    }
+
+    case 'compare': {
+      const ids = subArgs.slice(1).filter((s) => !s.startsWith('-'));
+      if (ids.length < 2) {
+        console.error('  ❌ 用法: agents compare <id1> <id2> [id3...]');
+        return;
+      }
+      await agentsCompareCommand(agenticOs, ids);
+      break;
+    }
+
     case 'remove':
     case 'rm':
     case 'unregister': {
@@ -408,6 +773,6 @@ export async function agentsCommand(
 
     default:
       console.error(`  ❌ 未知的 agents 子命令: ${subCmd}`);
-      console.log('  可用子命令：list | status [id] | info <id> | remove <id>');
+      console.log('  可用子命令：list | status [id] | info <id> | stats <id> | tasks <id> | compare <id...> | remove <id>');
   }
 }

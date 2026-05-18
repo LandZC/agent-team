@@ -155,10 +155,9 @@ export async function createAgenticOs(options: AgenticOsOptions): Promise<Agenti
     await agentManager.initialize();
     logger.info('Agent registry loaded');
   } catch (err) {
-    logger.warn(
-      'Agent registry initialization skipped:',
-      err instanceof Error ? err.message : String(err),
-    );
+    logger.warn('Agent registry initialization skipped', {
+      reason: err instanceof Error ? err.message : String(err),
+    });
   }
 
   // 4b. 初始化 Module 索引（必须在 Orchestrator 使用之前完成）
@@ -167,10 +166,9 @@ export async function createAgenticOs(options: AgenticOsOptions): Promise<Agenti
     logger.info('Module index loaded');
   } catch (err) {
     // 模块索引可能尚不存在（新项目），降级处理
-    logger.warn(
-      'Module index initialization skipped:',
-      err instanceof Error ? err.message : String(err),
-    );
+    logger.warn('Module index initialization skipped', {
+      reason: err instanceof Error ? err.message : String(err),
+    });
   }
 
   // 5. 构建 AuthManager

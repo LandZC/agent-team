@@ -15,6 +15,7 @@ export function AgentPanel() {
     toggleAgentPanel,
     setEditingAgent,
     setChatAgent,
+    setAgentDetailView,
   } = useStore();
 
   const [search, setSearch] = useState("");
@@ -142,6 +143,7 @@ export function AgentPanel() {
               onSelect={() => selectAgent(agent.id)}
               onEdit={() => setEditingAgent(agent.id)}
               onChat={() => setChatAgent(agent.id)}
+              onDetail={() => setAgentDetailView(agent.id)}
               onDrop={(e) => handleDrop(e, agent.id)}
               onDragOver={(e) => handleDragOver(e, agent.id)}
               onDragLeave={handleDragLeave}

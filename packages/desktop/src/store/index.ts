@@ -12,9 +12,13 @@ interface UIState {
   isAgentPanelCollapsed: boolean;
   isLogPanelCollapsed: boolean;
   theme: "dark" | "light";
-  activeView: "main" | "agent-config" | "chat";
+  activeView: "main" | "agent-config" | "chat" | "agent-detail" | "agent-compare" | "task-result";
   editingAgentId: string | null;
   chatAgentId: string | null;
+  /** P1-6: 能力对比的 Agent ID 列表 */
+  compareAgentIds: string[];
+  /** P1-7: 当前查看结果的任务 ID */
+  resultTaskId: string | null;
   /** 当前选中的模型 (qualified ID: provider/model-id) */
   currentModel: string | null;
 }
@@ -47,6 +51,12 @@ interface AppStore extends UIState {
   setActiveView: (view: UIState["activeView"]) => void;
   setEditingAgent: (id: string | null) => void;
   setChatAgent: (id: string | null) => void;
+  /** P1-6: 设置 Agent 详情视图 */
+  setAgentDetailView: (id: string) => void;
+  /** P1-6: 设置 Agent 对比视图 */
+  setAgentCompareView: (ids: string[]) => void;
+  /** P1-7: 设置任务结果视图 */
+  setResultTask: (id: string | null) => void;
   /** 设置当前模型 (qualified ID: provider/model-id) */
   setCurrentModel: (model: string) => void;
 
@@ -104,6 +114,8 @@ export const useStore = create<AppStore>((set, get) => ({
   activeView: "main",
   editingAgentId: null,
   chatAgentId: null,
+  compareAgentIds: [],
+  resultTaskId: null,
   currentModel: null,
 
   // Initial data state
@@ -237,6 +249,9 @@ export const useStore = create<AppStore>((set, get) => ({
   setActiveView: (view) => set({ activeView: view }),
   setEditingAgent: (id) => set({ editingAgentId: id, activeView: id ? "agent-config" : "main" }),
   setChatAgent: (id) => set({ chatAgentId: id, activeView: id ? "chat" : "main" }),
+  setAgentDetailView: (id) => set({ selectedAgentId: id, activeView: "agent-detail" }),
+  setAgentCompareView: (ids) => set({ compareAgentIds: ids, activeView: "agent-compare" }),
+  setResultTask: (id) => set({ resultTaskId: id, activeView: id ? "task-result" : "main" }),
   setCurrentModel: (model) => set({ currentModel: model }),
 
   // Agent CRUD

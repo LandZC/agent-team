@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Edit, MessageSquare, Trash2, MoreVertical, Zap } from "lucide-react";
+import { Edit, MessageSquare, Trash2, MoreVertical, Zap, Info } from "lucide-react";
 import { clsx } from "clsx";
 import type { Agent, Task } from "../../types";
 import { useStore } from "../../store";
@@ -12,6 +12,7 @@ interface AgentRowProps {
   onSelect: () => void;
   onEdit: () => void;
   onChat: () => void;
+  onDetail?: () => void;
   onDrop: (e: React.DragEvent) => void;
   onDragOver: (e: React.DragEvent) => void;
   onDragLeave: () => void;
@@ -32,6 +33,7 @@ export function AgentRow({
   onSelect,
   onEdit,
   onChat,
+  onDetail,
   onDrop,
   onDragOver,
   onDragLeave,
@@ -107,6 +109,19 @@ export function AgentRow({
           className="absolute right-2 top-8 z-50 bg-card border border-border rounded-lg shadow-xl py-1 min-w-[140px] animate-slide-up"
           onMouseLeave={() => setShowMenu(false)}
         >
+          {onDetail && (
+            <button
+              className="w-full flex items-center gap-2 px-3 py-2 text-[13px] text-text-secondary hover:text-text-primary hover:bg-hover transition-colors"
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowMenu(false);
+                onDetail();
+              }}
+            >
+              <Info size={13} />
+              Agent 详情
+            </button>
+          )}
           <button
             className="w-full flex items-center gap-2 px-3 py-2 text-[13px] text-text-secondary hover:text-text-primary hover:bg-hover transition-colors"
             onClick={(e) => {

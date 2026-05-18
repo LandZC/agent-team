@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { MoreVertical, Clock, X, RefreshCw, User, Download } from "lucide-react";
+import { MoreVertical, Clock, X, RefreshCw, User, Download, BarChart2 } from "lucide-react";
 import { clsx } from "clsx";
 import { ProgressBar } from "../ui/ProgressBar";
 import { Badge } from "../ui/Badge";
@@ -130,7 +130,7 @@ function exportTaskResultJSON(task: Task): void {
 }
 
 export function TaskCard({ task, agent, isSelected, onClick }: TaskCardProps) {
-  const { cancelTask, selectAgent, createTask } = useStore();
+  const { cancelTask, selectAgent, createTask, setResultTask } = useStore();
   const [showMenu, setShowMenu] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
 
@@ -304,9 +304,22 @@ export function TaskCard({ task, agent, isSelected, onClick }: TaskCardProps) {
               Retry Task
             </button>
           )}
-          {/* 导出 (P1-7) */}
+          {/* 查看结果 / 导出 (P1-7) */}
           {(isCompleted || isFailed) && (
             <>
+              <div className="h-px bg-border mx-2 my-1" />
+              {/* 查看完整结果面板 */}
+              <button
+                className="w-full flex items-center gap-2 px-3 py-2 text-[13px] text-indigo-light hover:bg-indigo/10 transition-colors"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowMenu(false);
+                  setResultTask(task.id);
+                }}
+              >
+                <BarChart2 size={13} />
+                View Result
+              </button>
               <div className="h-px bg-border mx-2 my-1" />
               <button
                 className="w-full flex items-center gap-2 px-3 py-2 text-[13px] text-text-secondary hover:text-text-primary hover:bg-hover transition-colors"

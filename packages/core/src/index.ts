@@ -16,7 +16,17 @@ export type {
   SkillDefinition,
   AgentInstance,
   AgentConfig,
+  // P1-6: Agent 能力展示
+  Skill,
+  Tool,
+  Permission as AgentPermission,
+  AgentTaskRecord,
+  AgentStats,
+  AgentScore,
+  AgentCapabilities,
 } from './types/agent.js';
+
+export { calcAgentScore } from './types/agent.js';
 
 export type {
   ModuleMetadata,
@@ -38,6 +48,12 @@ export type {
   TaskAssignment,
   ExecutionPlan,
   TaskStage,
+  // P1-7: 任务执行记录
+  TaskExecution,
+  ExecutionStep,
+  ExecutionStepStatus,
+  FileOutput,
+  Metrics,
 } from './types/task.js';
 
 export type {
@@ -121,6 +137,9 @@ export type { TaskContext as TaskRunnerContext } from './orchestration/task-runn
 
 export { ResultAggregator } from './orchestration/result-aggregator.js';
 export type { AggregationOptions } from './orchestration/result-aggregator.js';
+
+export { ResultExporter } from './orchestration/result-exporter.js';
+export type { ExportFormat, ExportOptions } from './orchestration/result-exporter.js';
 
 export { SimpleEventBus } from './orchestration/event-bus.js';
 

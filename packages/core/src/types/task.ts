@@ -140,3 +140,91 @@ export interface TaskStage {
   /** 此阶段包含的任务 ID 列表 */
   readonly taskIds: ReadonlyArray<string>;
 }
+
+// ─── P1-7: 任务执行记录与结果展示 ─────────────────────────────────────────────
+
+/** 执行步骤状态 */
+export type ExecutionStepStatus = 'success' | 'failed' | 'partial';
+
+/** 生成的文件 */
+export interface FileOutput {
+  /** 文件路径 */
+  readonly path: string;
+  /** 文件类型 */
+  readonly type: 'text' | 'binary';
+  /** 文件大小（字节） */
+  readonly size: number;
+  /** 创建时间戳（ms） */
+  readonly created: number;
+  /** 文本内容（可选，仅文本文件） */
+  readonly content?: string;
+}
+
+/** 性能指标 */
+export interface Metrics {
+  /** 总步骤数 */
+  readonly totalSteps: number;
+  /** 成功步骤数 */
+  readonly successSteps: number;
+  /** 失败步骤数 */
+  readonly failedSteps: number;
+  /** 平均步骤耗时（ms） */
+  readonly avgStepDuration: number;
+  /** 各 Agent 的耗时分布（agentId → durationMs） */
+  readonly agentBreakdown: Record<string, number>;
+}
+
+/** 单个执行步骤 */
+export interface ExecutionStep {
+  /** 步骤编号（从 1 开始） */
+  readonly sequence: number;
+  /** 时间戳（ms） */
+  readonly timestamp: number;
+  /** 执行该步骤的 Agent ID */
+  readonly agentId: string;
+  /** 动作描述（如 "read file", "write file", "execute bash"） */
+  readonly action: string;
+  /** 输入数据（可选） */
+  readonly input?: unknown;
+  /** 输出数据（可选） */
+  readonly output?: unknown;
+  /** 耗时（ms） */
+  readonly duration: number;
+  /** 步骤状态 */
+  readonly status: ExecutionStepStatus;
+  /** 上下文信息（可选） */
+  readonly context?: string;
+}
+
+/** 完整任务执行记录（P1-7） */
+export interface TaskExecution {
+  /** 关联的任务 ID */
+  readonly taskId: string;
+  /** 开始时间戳（ms） */
+  readonly startTime: number;
+  /** 结束时间戳（ms） */
+  readonly endTime: number;
+  /** 总耗时（ms） */
+  readonly duration: number;
+  /** 执行状态 */
+  readonly status: 'pending' | 'running' | 'completed' | 'failed' | 'cancelled';
+  /** 完整执行步骤 */
+  readonly steps: ExecutionStep[];
+  /** 最终输出 */
+  readonly output: {
+    /** 摘要 */
+    readonly summary: string;
+    /** 详细输出 */
+    readonly details: string;
+    /** 生成的文件（可选） */
+    readonly files?: FileOutput[];
+    /** 性能指标（可选） */
+    readonly metrics?: Metrics;
+  };
+  /** 错误信息（失败时） */
+  readonly error?: {
+    readonly type: string;
+    readonly message: string;
+    readonly stack: string;
+  };
+}

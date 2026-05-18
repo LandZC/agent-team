@@ -4,8 +4,12 @@ import { StatusBar } from "./components/layout/StatusBar";
 import { AgentPanel } from "./components/agents/AgentPanel";
 import { TaskFlow } from "./components/tasks/TaskFlow";
 import { LiveOutput } from "./components/logs/LiveOutput";
+import { LogPanel } from "./components/logs/LogPanel";
 import { AgentConfig } from "./components/agents/AgentConfig";
 import { ChatView } from "./components/agents/ChatView";
+import { AgentDetailView } from "./components/agents/AgentDetail";
+import { AgentComparisonView } from "./components/agents/AgentComparison";
+import { TaskResult } from "./components/tasks/TaskResult";
 import { SettingsPanel } from "./components/settings/SettingsPanel";
 import { CommandPalette } from "./components/command-palette/CommandPalette";
 import { ToastContainer } from "./components/ui/Toast";
@@ -21,6 +25,12 @@ export default function App() {
     isCommandPaletteOpen,
     setCommandPaletteOpen,
     activeView,
+    compareAgentIds,
+    setActiveView,
+    // P1-7: task result view
+    resultTaskId,
+    tasks,
+    setResultTask,
   } = useStore();
 
   // Global keyboard shortcuts
@@ -55,9 +65,23 @@ export default function App() {
         {activeView === "main" && <TaskFlow />}
         {activeView === "agent-config" && <AgentConfig />}
         {activeView === "chat" && <ChatView />}
+        {activeView === "agent-detail" && <AgentDetailView />}
+        {activeView === "agent-compare" && (
+          <AgentComparisonView
+            agentIds={compareAgentIds}
+            onClose={() => setActiveView("main")}
+          />
+        )}
+        {/* P1-7: Task Result Panel */}
+        {activeView === "task-result" && (() => {
+          const resultTask = resultTaskId ? tasks.find((t) => t.id === resultTaskId) : null;
+          return resultTask ? (
+            <TaskResult task={resultTask} onBack={() => setResultTask(null)} />
+          ) : null;
+        })()}
 
-        {/* Right — Live Output (always visible on main view) */}
-        {activeView === "main" && <LiveOutput />}
+        {/* Right — Log Panel (always visible on main view) */}
+        {activeView === "main" && <LogPanel />}
       </div>
 
       {/* Status Bar */}

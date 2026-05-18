@@ -1,4 +1,4 @@
-/**
+﻿/**
  * start 命令 — 启动交互式模式
  *
  * 通过 readline 接受用户输入，将任务提交给 Orchestrator 执行，
@@ -14,12 +14,21 @@
 
 import * as readline from 'node:readline';
 import type { AgenticOsInstance } from '@agentic-os/core';
+import type { ExecutionPlan } from '@agentic-os/core';
 import { getModelManager } from '@agentic-os/core';
 import { agentsCommand } from './agents.js';
 import { sessionsCommand } from './sessions.js';
 import { statusCommand } from './status.js';
 import { modelCommand, formatCurrentModelForPrompt } from './model.js';
+import { taskCommand } from './task.js';
+import { logsCommand } from './logs.js';
+import { resultCommand, recordResult } from './result.js';
 import { renderTitleBox, renderSectionHeader } from '../tui/layout.js';
+
+/** 跨命令共享的会话状态（最近执行的计划等） */
+interface SessionState {
+  lastPlan?: ExecutionPlan;
+}
 
 /** CLI 选项（透传自入口解析结果） */
 export interface StartOptions {
@@ -39,6 +48,7 @@ type SlashHandler = (
   agenticOs: AgenticOsInstance,
   args: string[],
   rl: readline.Interface,
+  state: SessionState,
 ) => Promise<boolean>; // 返回 true 表示继续，false 表示退出
 
 /** 已注册的斜杠命令 */
@@ -60,6 +70,21 @@ const SLASH_COMMANDS: Record<string, SlashHandler> = {
 
   model: async (_app, args) => {
     await modelCommand(args);
+    return true;
+  },
+
+  task: async (app, args, _rl, state) => {
+    await taskCommand(app, args, state.lastPlan);
+    return true;
+  },
+
+  logs: async (_app, args) => {
+    await logsCommand(args);
+    return true;
+  },
+
+  result: async (_app, args) => {
+    await resultCommand(args);
     return true;
   },
 
@@ -97,6 +122,22 @@ function printSlashHelp(_rl: readline.Interface): void {
   console.log('  /model info [model-id]    查看模型详情');
   console.log('  /model reset              重置为系统默认模型');
   console.log('');
+  console.log('  /task tree                显示任务依赖关系图（DAG）');
+  console.log('  /task parallel            显示可并行执行的任务组');
+  console.log('');
+  console.log('  /result                   显示最近一次任务的完整执行过程和输出');
+  console.log('  /result export <format>   导出结果（md/json/html/txt）');
+  console.log('  /result compare           对比最近两次执行结果');
+  console.log('  /result list              列出执行历史');
+  console.log('  /result copy              复制结果到剪贴板');
+  console.log('');
+  console.log('  /logs list [--last N] [--level warn,error]   列出日志');
+  console.log('  /logs filter <field> <value>                 过滤日志');
+  console.log('  /logs search <keyword>                       搜索日志');
+  console.log('  /logs export [--format json|csv|md]          导出日志');
+  console.log('  /logs stats                                  日志统计');
+  console.log('  /logs clear                                  清空日志');
+  console.log('');
   console.log('  /status                   查看编排引擎状态');
   console.log('  /help                     显示此帮助');
   console.log('  /quit / /exit             退出交互式模式');
@@ -117,6 +158,7 @@ async function tryHandleSlashCommand(
   input: string,
   agenticOs: AgenticOsInstance,
   rl: readline.Interface,
+  state: SessionState,
 ): Promise<boolean | undefined> {
   if (!input.startsWith('/')) return undefined;
 
@@ -132,7 +174,7 @@ async function tryHandleSlashCommand(
   }
 
   try {
-    return await handler(agenticOs, args, rl);
+    return await handler(agenticOs, args, rl, state);
   } catch (err) {
     console.error(
       `  ❌ 命令执行出错: ${err instanceof Error ? err.message : String(err)}`,
@@ -211,7 +253,10 @@ export async function startCommand(
   if (options.initialPrompt) {
     const task = options.initialPrompt.trim();
     if (task) {
-      await executeTask(agenticOs, task);
+      const taskResult = await executeTask(agenticOs, task);
+      if (taskResult) {
+        recordResult(taskResult, task);
+      }
     }
     return;
   }
@@ -230,6 +275,9 @@ export async function startCommand(
 
   rl.prompt();
 
+  // 会话状态（跨命令共享）
+  const sessionState: SessionState = {};
+
   // 包装成 Promise，在 close 事件时 resolve
   await new Promise<void>((resolve) => {
     rl.on('line', async (line) => {
@@ -241,7 +289,7 @@ export async function startCommand(
       }
 
       // 1. 先尝试斜杠命令
-      const slashResult = await tryHandleSlashCommand(input, agenticOs, rl);
+      const slashResult = await tryHandleSlashCommand(input, agenticOs, rl, sessionState);
       if (slashResult === false) {
         console.log('\n再见！');
         rl.close();
@@ -266,8 +314,13 @@ export async function startCommand(
         return;
       }
 
-      // 3. 普通任务：提交给编排引擎
-      await executeTask(agenticOs, input);
+      // 3. 普通任务：提交给编排引擎，并保存执行计划
+      const taskResult = await executeTask(agenticOs, input);
+      if (taskResult) {
+        sessionState.lastPlan = taskResult.plan;
+        // P1-7: 记录任务执行结果到历史
+        recordResult(taskResult, input);
+      }
       rl.prompt();
     });
 
@@ -287,8 +340,10 @@ export async function startCommand(
 
 /**
  * 执行单个任务并打印结果
+ *
+ * @returns 完整 OrchestratorResult（包含计划），失败时返回 undefined
  */
-async function executeTask(agenticOs: AgenticOsInstance, task: string): Promise<void> {
+async function executeTask(agenticOs: AgenticOsInstance, task: string): Promise<import('@agentic-os/core').OrchestratorResult | undefined> {
   console.log(`\n⏳ 执行中: ${task}\n`);
 
   try {
@@ -310,6 +365,10 @@ async function executeTask(agenticOs: AgenticOsInstance, task: string): Promise<
     }
 
     console.log('');
+    console.log('\x1b[90m  提示: 使用 /result 查看完整执行过程和输出\x1b[0m');
+    console.log('');
+
+    return result;
   } catch (err) {
     console.error('\n❌ 执行失败:', err instanceof Error ? err.message : String(err));
     console.log('');
@@ -319,5 +378,6 @@ async function executeTask(agenticOs: AgenticOsInstance, task: string): Promise<
       console.error('Stack trace:');
       console.error(err.stack);
     }
+    return undefined;
   }
 }
