@@ -1,0 +1,408 @@
+[English](ARCHITECTURE.md) | [中文](ARCHITECTURE.zh-CN.md)
+
+# CBIM Architecture
+
+## What Is It
+
+**CBIM** = **CBI** (Capability-Business Independence) + **M** (Memory)
+
+**CBI** is the core design philosophy:
+
+> Capability (agent definitions, skills) and business (project knowledge, module content) must be strictly separated — never contaminating each other.
+> Capability is portable expertise; business is a project-specific knowledge blueprint. They collaborate only through task interfaces, never coupling directly.
+
+**M** is the framework's memory infrastructure: session memory (short/medium-term) + SessionStart context injection, enabling CBIM to accumulate structured knowledge across sessions in any project.
+
+This philosophy is reflected in every layer of the framework's design:
+
+| Separation Dimension | Capability Side | Business Side |
+|---------------------|-----------------|---------------|
+| Storage | `.claude/agents/` (soul) + `cbim/knowledge/skills/` (capability skills) | `.dna/` (module.json + architecture + contract + workflows/) |
+| Governed by | HR | Architect |
+| Hard rule | soul/skills must contain zero project-specific content | knowledge files must not reference agent specs |
+| Verifiable | still meaningful when moved to another project → compliant | describes only current final working state, never describes agents |
+
+**The concrete problem it solves**:
+
+The most common Claude Code workflow is: **one default agent + many CLAUDE.md rules + many skills**. This pattern has a structural flaw that worsens over time:
+
+```
+More conversation turns
+  → CLAUDE.md and skill files get fully loaded into context
+  → Token explosion, LLM starts "getting lost in the middle"
+  → Hallucination rate rises, output quality drops
+  → Corrections cost more tokens, polluting context further
+```
+
+**Resetting the session** clears context, but creates another problem:
+- Conversation memory lost
+- Must re-grep project files, re-understand code structure
+- No structured project knowledge — must manually re-brief the agent on background
+
+CBIM solves both simultaneously:
+
+| Problem | CBIM Solution |
+|---------|---------------|
+| Context bloat accumulates with turns | Multi-agent × module topology tree: each task loads only target agent soul + task subtree `.dna/`, context is independent of project size |
+| Memory lost on session reset | SessionStart hook auto-injects: module topology snapshot + recent memory — zero-cost session recovery |
+
+**Comparison with standard Claude Code usage**:
+
+| | Standard Claude Code | CBIM |
+|---|---|---|
+| Project context | One `CLAUDE.md` (grows unboundedly with project) | Module topology tree `.dna/` (split by module boundary, load subtree on demand) |
+| Business rules | Written into `CLAUDE.md` or `.claude/skills/` | Written into the module's `architecture.md` / `contract.md` / `workflows/` |
+| Operational steps | `.claude/skills/` fully registered, always in context | `cbim/knowledge/skills/` (capability) + `.dna/workflows/` (business), loaded on demand |
+| Agent | One large catch-all agent + countless skills | Multiple specialized agents, each task loads only the target agent soul |
+| Governance | None | Architect (business layer, three-traversal topology tree) + HR (capability layer) dual-track governance |
+
+> **Core**: The two-dimensional structure of Multi-Agent (capability axis) × Module Topology Tree (business axis) achieves per-task context minimization.
+
+CBIM is also a **Claude Code context management framework deployable to any project**. After installation, launching Claude Code in the project root gives you the "assistant" main session — the sole conversation entry point between you and all execution roles.
+
+You only talk to the assistant. The assistant understands intent, decomposes tasks, routes to the right agent, and consolidates results.
+
+---
+
+## CBIM Core — Multi-Agent × Module Topology Tree
+
+CBIM's core is not just multi-agent — it's the two-dimensional structure of **Multi-Agent (capability axis) × Module Topology Tree (business axis)**. Both are indispensable:
+
+- Multi-agent alone: business knowledge is still a monolith — unknown which context to load
+- Module topology tree alone: capability is still monolithic — the agent must carry all skills for any node
+
+Only with both axes can each task simultaneously pinpoint "which agent to use" and "which subtree to load."
+
+### The Role of the Module Topology Tree
+
+`.dna/` forms a tree by directory hierarchy, not a flat module list:
+
+```
+.dna/ (root)
+├── src/combat/.dna/              ← Parent node: describes sub-module relationships and positioning
+│   ├── src/combat/skill/.dna/   ← Leaf node: encapsulates specific implementation
+│   └── src/combat/buff/.dna/
+└── src/economy/.dna/
+```
+
+Value of the topology tree:
+1. **Precise subtree loading** — task involves `combat` module, only `combat` subtree loaded; `economy` never enters context
+2. **Hierarchical governance** — architect uses three-traversal (pre/in/post-order) to systematically check the whole tree's health
+3. **Dependency direction constraint** — tree structure naturally enforces one-way dependencies, root to leaf, preventing cycles
+4. **Granularity matches task** — cross-module tasks load parent nodes, leaf-level tasks load only the leaf, context auto-scales with task granularity
+
+### Two-Dimensional Context Minimization
+
+```
+Each task's context = specialized agent soul (capability axis)
+                    × task subtree .dna/ (business axis)
+```
+
+| Dimension | Traditional Approach | CBIM |
+|-----------|---------------------|------|
+| **Capability axis** | One large catch-all agent, soul contains all skills | Multiple specialized agents, each task loads only the target agent's soul |
+| **Business axis** | `CLAUDE.md` contains all business rules, always in context | Module topology tree, only loads the task subtree's `.dna/` |
+
+Result: **context ≈ one specialized agent's soul × task subtree's `.dna/`**, independent of total project size.
+
+### Less Context → Fewer Hallucinations → Less Token Waste
+
+LLM quality degradation in long contexts is a known phenomenon ("lost in the middle"). Context pollution compounds losses:
+
+```
+Monolithic agent + all knowledge always loaded
+  → context pollution → hallucination rate ↑ → errors ↑ → correction turns ↑ → token vicious cycle
+
+Specialized agent × task subtree loaded on demand
+  → clean context → hallucination rate ↓ → accuracy ↑ → zero corrections → tokens saved
+```
+
+Multi-agent dispatch overhead is a **fixed cost**; monolithic agent context pollution is a **variable cost that grows with project scale**.
+
+> CBIM trades fixed dispatch overhead for per-task two-dimensional context minimization. This is the core tradeoff of the **Multi-Agent × Module Topology Tree** design.
+
+---
+
+## Architecture Overview
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                          User                                    │
+└──────────────────────────┬──────────────────────────────────────┘
+                           │ All interactions
+                           ▼
+┌─────────────────────────────────────────────────────────────────┐
+│  Assistant (main session, CLAUDE.md)                            │
+│  · Sole external interface  · Task decomposition  · Routing  · Consolidation │
+└──────┬───────────────────┬──────────────────┬───────────────────┘
+       │                   │                  │
+       ▼                   ▼                  ▼
+┌────────────┐    ┌────────────────┐    ┌──────────────────────┐
+│  Architect │    │      HR        │    │  Work Agents         │
+│            │    │                │    │  (programmer, ...)   │
+│  Business  │    │  Capability    │    │  Execute tasks       │
+│ governance │    │  governance    │    │  Deliver per blueprint│
+│  .dna/     │    │ .claude/agents/│    │                      │
+└────────────┘    └──────┬─────────┘    └──────────────────────┘
+                         │
+                    ┌────┴────┐
+                    │ Auditor │
+                    │Independent│
+                    │  review  │
+                    └─────────┘
+```
+
+---
+
+## Four Core Agents
+
+| Agent | Responsibility | Scope |
+|-------|---------------|-------|
+| **Assistant** | Sole external interface, routing, consolidation | Global coordination |
+| **Architect** | Design and maintain project knowledge system, architecture review | `.dna/` (business layer) |
+| **HR** | Work agent full lifecycle: recruit, train, assess, archive | `.claude/agents/` (capability layer) |
+| **Auditor** | Independent critical review, read-only, dispatched only by assistant | Global read-only |
+
+The core 4 agents are **never within HR's governance scope**.
+
+Work agents (e.g., programmer) are created by HR on demand; assistant dispatches them via HR request.
+
+---
+
+## How to Use
+
+Just tell the assistant what you want — no need to specify an agent:
+
+| What you want | Just say |
+|---------------|----------|
+| Initialize project knowledge system | Please initialize the module knowledge system for this project |
+| Create a feature module | Create a combat module |
+| Implement code per blueprint | Implement the login API per the current blueprint |
+| Review a design/change | Review this change |
+| Query decision history | What was the decision history for the combat module |
+
+---
+
+## Two Types of Skills
+
+Traditional Claude Code projects accumulate large numbers of skill files in `.claude/skills/`, becoming unmanageable over time. CBIM splits skills by "who owns and benefits from them" — `.claude/` only contains `agents/`, staying clean.
+
+| Type | Owner | Storage | Governed by | Characteristics |
+|------|-------|---------|-------------|----------------|
+| **Capability skill** | Agent private capability | `cbim/knowledge/skills/<name>/SKILL.md` | HR | Describes how an agent does a category of operation; portable, meaningful in any project |
+| **Business skill** | Module deterministic process | `.dna/workflows/<name>/workflow.md` | Architect | Describes specific module business steps; project-bound, evolves with the module |
+
+```
+.claude/
+└── agents/          ← soul files, referencing capability skills in cbim/knowledge/skills/
+                        (no .claude/skills/, no messy pile-up)
+
+cbim/knowledge/skills/   ← capability skills (HR governance, reusable across projects)
+.dna/workflows/          ← business skills (architect governance, deterministic module flows)
+```
+
+### On-Demand Loading of Business Skills
+
+Business skills (workflows) are not bulk-injected into session context. **Only when a module is designated for processing does that module's workflow get loaded — including even the workflow metadata (header description).**
+
+```
+SessionStart
+  └── snapshot.py injects into session
+        ├── Module tree: path + name + owner (no workflow content)
+        └── Agent list: id + description (no skill content)
+
+Task dispatch (on-demand loading)
+  └── agent reads target module's .dna/
+        ├── architecture.md
+        ├── contract.md
+        └── workflows/<name>/workflow.md   ← loaded here, includes metadata and steps
+```
+
+This is why CBIM doesn't need to pile up large numbers of skills in `.claude/`:
+- Capability skills are actively read by agents when needed, not permanently in context
+- Business skills (workflows) are encapsulated in module `.dna/`, loaded with the module on demand, completely isolated from other modules
+
+A project can have dozens of modules, each with multiple workflows — the pressure on session context is always constant (snapshot + current task module).
+
+**Evolution path**:
+- Business process appears ≥ 2 times → architect distills into `.dna/workflows/` (business skill)
+- Agent capability accumulates and validates → HR distills into `cbim/knowledge/skills/` (capability skill) → crystallized into soul
+
+---
+
+## Two-Layer Governance
+
+| Layer | Governed by | Scope |
+|-------|-------------|-------|
+| **Capability layer** | HR | `.claude/agents/` (agent definitions and skills) |
+| **Business layer** | Architect | Each project's `.dna/` (module knowledge three-pack) |
+
+**Hard rule**: Capability goes into `.claude/agents/`; business goes into `.dna/`. Never mix.
+
+### Governance Is Review
+
+Both architect and HR governance simulate senior leader review, across two dimensions:
+
+| | Architect (arch-governance) | HR (hr-assessment) |
+|---|---|---|
+| **Dimension 1** | Architecture design soundness (18 factors, three-traversal) | Definition soundness (14 factors, vertical+horizontal) |
+| **Dimension 2** | Knowledge-workspace consistency | Definition-behavior consistency |
+| **Scripted** | `arch-governance/check.py` auto-checks 8 items | `hr-assessment/check.py` auto-checks 3 items |
+| **Config** | `arch-governance/config.json` | `hr-assessment/config.json` |
+
+---
+
+## Memory System
+
+**The assistant is the sole memory holder.** Subagents focus on execution; they don't operate memory directly.
+
+Memory in CBIM is a **three-stage distillation pipeline**, with different purposes at each stage:
+
+| Stage | Path | Purpose |
+|-------|------|---------|
+| **Short-term** | `cbim/memory/store/short/` | Raw session records; mainly for recent context recovery, auto-cleaned |
+| **Medium-term** | `cbim/memory/store/medium/` | Compressed pattern summaries; de-noised, preserves effective signals, long-term retention |
+| **Knowledge** (core) | `cbim/knowledge/skills/` + `.dna/` | Structured crystallization: capability → skills/soul, business → `.dna/workflows/` |
+
+Transformation between stages:
+- **Short → Medium**: Compression — strip execution details, retain patterns and lessons worth recording
+- **Medium → Knowledge**: The critical step — crystallize validated patterns into governance structures, the foundation for all future tasks
+
+| Layer | Path | Lifecycle |
+|-------|------|-----------|
+| Short-term | `cbim/memory/store/short/` | Tagged `distilled` after processing, kept at least 3 days then deleted by cleanup; undistilled never auto-deleted |
+| Medium-term | `cbim/memory/store/medium/` | Long-term retention, manually archived after promotion to knowledge layer |
+
+- **Stop hook** — `write-memory.py` automatically does two things at session end:
+  1. Writes this session's dispatch content to short-term memory (`store/short/YYYY-MM-DD-*.md`)
+  2. Writes `store/last-session.md` — structured recovery point (task, execution records, changed files, involved modules)
+
+- **SessionStart hook** — `load-memory.py` automatically injects three context layers at session start:
+  1. **Project knowledge snapshot** (module topology tree + agent list)
+  2. **Last session recovery point** (`last-session.md`, always injected first)
+  3. **Recent memory** (sorted by modification time, top-k entries)
+
+- **On-demand query** — during session, query history via `cbim/memory/engine/cli.py query`
+
+```
+Session ends
+  └── Stop hook
+        ├── store/short/YYYY-MM-DD-*.md   ← raw records (shared source for governance + recovery)
+        └── store/last-session.md          ← recovery point (injected next time)
+
+New session starts
+  └── SessionStart hook injects
+        ├── Project knowledge snapshot (module tree + agent list)
+        ├── Last session recovery point
+        └── Recent memory (sorted by time)
+
+Governance cycle (HR / architect triggered)
+  └── Three-stage distillation
+        ├── short/ → medium/         (compression: assistant extracts summary)
+        ├── medium/ → skills/soul    (crystallization: HR converts patterns to capability governance)
+        └── medium/ → .dna/          (crystallization: architect converts patterns to business governance)
+```
+
+---
+
+## Memory Distillation Paths
+
+### Capability Distillation (HR side)
+
+```
+store/short/          Raw session records (auto-written)
+    ↓ compress & distill
+store/medium/         Capability pattern summary (de-noised, signals retained)
+    ↓ crystallize (the critical step)
+cbim/knowledge/skills/<name>/SKILL.md   New or updated capability skill
+    ↓ internalized after multiple validations
+.claude/agents/<id>/<id>.md             Updated Soul / Identity
+```
+
+### Business Distillation (Architect side)
+
+```
+store/short/          Raw session records (auto-written)
+    ↓ compress & distill
+store/medium/         Business pattern summary (decisions, interface changes, recurring processes)
+    ↓ crystallize (the critical step)
+.dna/architecture.md + contract.md      Updated module blueprint
+    ↓ deterministic processes appearing ≥2 times
+.dna/workflows/<name>/                  New business workflow
+    ↓ module responsibilities become too heavy
+Split into multiple sub-modules
+```
+
+---
+
+## Directory Structure (After Deployment)
+
+```
+<project>/
+├── CLAUDE.md                          ← Assistant identity (main session)
+│
+├── .claude/
+│   ├── settings.json                  ← Permission config + hook registration
+│   └── agents/                        ← Installed from cbim/cc-template/agents/
+│       ├── architect/
+│       │   └── architect.md
+│       ├── hr/
+│       │   └── hr.md
+│       ├── auditor/
+│       │   └── auditor.md
+│       └── programmer/
+│           └── programmer.md
+│
+├── .dna/                              ← Created by architect, project knowledge root module
+│   ├── index.md
+│   ├── module.json
+│   ├── architecture.md
+│   ├── contract.md
+│   └── workflows/
+│
+└── cbim/                              ← Framework
+    ├── install.py / install.bat
+    │
+    ├── cc-template/                   ← Claude Code installation templates
+    │   ├── CLAUDE-template.md
+    │   ├── agents/                    ← Agent templates (single .md file each)
+    │   │   ├── architect/architect.md
+    │   │   ├── hr/hr.md
+    │   │   ├── auditor/auditor.md
+    │   │   └── programmer/programmer.md
+    │   └── hooks/
+    │       ├── load-memory.py         ← SessionStart: snapshot + memory injection
+    │       └── write-memory.py        ← Stop: write short-term memory
+    │
+    ├── knowledge/                     ← Knowledge base (capability + business CRUD)
+    │   ├── README.md                  ← Four-quadrant architecture explanation
+    │   ├── agent-convention.md        ← Agent definition spec
+    │   ├── dna-convention.md          ← .dna/ content spec
+    │   ├── engine/                    ← CRUD primitives + CLI
+    │   │   ├── cli.py                 ← Unified entry (agents / modules dual domain)
+    │   │   ├── agents.py
+    │   │   ├── modules.py
+    │   │   └── snapshot.py            ← Project knowledge snapshot generation
+    │   └── skills/                    ← Operation skills (SKILL.md + runtime scripts)
+    │       ├── dispatch/              ← Assistant request classification and routing
+    │       ├── arch-modules/          ← Module CRUD
+    │       ├── arch-upgrade/          ← Knowledge promotion (memory → .dna/)
+    │       ├── arch-governance/       ← Architecture review (with check.py + config.json)
+    │       ├── hr-agents/             ← Agent CRUD
+    │       ├── hr-training/           ← Agent training
+    │       ├── hr-assessment/         ← Agent assessment (with check.py + config.json)
+    │       └── audit-review/          ← Auditor adversarial review
+    │
+    ├── memory/                        ← Memory engine
+    │   ├── engine/                    ← Python package (FileBackend)
+    │   ├── skills/                    ← Memory operation skills (write / query / distill)
+    │   └── store/
+    │       ├── short/                 ← Short-term memory (gitignored)
+    │       └── medium/               ← Medium-term memory (gitignored)
+    │
+    └── preview/                       ← Local preview server (memory / capability / knowledge)
+        ├── server.py
+        ├── preview.py / preview.bat
+        ├── index.html / app.js / style.css
+        └── __init__.py
+```
