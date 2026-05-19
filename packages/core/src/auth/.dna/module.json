@@ -1,0 +1,8 @@
+{
+  "name": "core-auth",
+  "owner": "architect",
+  "description": "External service credential management: storage, providers, injection, rotation, audit",
+  "keywords": ["auth", "credentials", "encryption", "oauth2", "api-key", "vault"],
+  "dependencies": ["../utils"],
+  "status": "active"
+}

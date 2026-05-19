@@ -1,0 +1,8 @@
+{
+  "name": "core-types",
+  "owner": "architect",
+  "description": "Shared type definitions: agent, task, module, event, permission, error, log",
+  "keywords": ["types", "interfaces", "enums", "domain-model"],
+  "dependencies": [],
+  "status": "active"
+}

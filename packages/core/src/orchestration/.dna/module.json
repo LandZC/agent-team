@@ -1,0 +1,8 @@
+{
+  "name": "core-orchestration",
+  "owner": "architect",
+  "description": "Task orchestration: planning, scheduling, execution, result aggregation, error recovery",
+  "keywords": ["orchestration", "planner", "scheduler", "task-runner", "event-bus", "error-recovery"],
+  "dependencies": ["../types", "../utils", "../agent", "../module"],
+  "status": "active"
+}

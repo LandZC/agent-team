@@ -1,0 +1,8 @@
+{
+  "name": "core-user-auth",
+  "owner": "architect",
+  "description": "User identity authentication: login, registration, password hashing, session tokens",
+  "keywords": ["user-auth", "login", "register", "password", "session-token"],
+  "dependencies": ["../utils"],
+  "status": "active"
+}

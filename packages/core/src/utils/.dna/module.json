@@ -1,0 +1,8 @@
+{
+  "name": "core-utils",
+  "owner": "architect",
+  "description": "Cross-cutting utilities: logging, file I/O, path classification, model catalog and resolution",
+  "keywords": ["utils", "logger", "file-io", "path", "model-catalog"],
+  "dependencies": ["../types"],
+  "status": "active"
+}

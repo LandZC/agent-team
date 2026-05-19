@@ -1,0 +1,8 @@
+{
+  "name": "core-governance",
+  "owner": "architect",
+  "description": "Automated governance: agent performance review, architecture health, knowledge refinement",
+  "keywords": ["governance", "daily-harvest", "weekly-review", "module-health", "knowledge-refine"],
+  "dependencies": ["../types", "../utils", "../session"],
+  "status": "active"
+}

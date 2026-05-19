@@ -1,0 +1,8 @@
+{
+  "name": "core-agent",
+  "owner": "architect",
+  "description": "Agent lifecycle: registry, loading, factory, prompt assembly, permission enforcement",
+  "keywords": ["agent", "lifecycle", "registry", "factory", "permission", "prompt"],
+  "dependencies": ["../types", "../utils"],
+  "status": "active"
+}

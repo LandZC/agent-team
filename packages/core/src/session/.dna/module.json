@@ -1,0 +1,8 @@
+{
+  "name": "core-session",
+  "owner": "architect",
+  "description": "Session persistence: CRUD, indexing, agent execution lifecycle storage",
+  "keywords": ["session", "persistence", "session-store", "session-index"],
+  "dependencies": ["../utils"],
+  "status": "active"
+}

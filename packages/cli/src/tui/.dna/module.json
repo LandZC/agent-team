@@ -1,0 +1,8 @@
+{
+  "name": "cli-tui",
+  "owner": "architect",
+  "description": "Terminal UI rendering components: layout primitives, agent panel, and task panel with ANSI color support",
+  "keywords": ["tui", "terminal", "rendering", "panels", "ansi"],
+  "dependencies": [],
+  "status": "active"
+}

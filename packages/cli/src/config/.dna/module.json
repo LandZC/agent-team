@@ -1,0 +1,8 @@
+{
+  "name": "cli-config",
+  "owner": "architect",
+  "description": "CLI runtime configuration: type definitions and config loading logic with layered priority resolution",
+  "keywords": ["config", "settings", "llm-config"],
+  "dependencies": [],
+  "status": "active"
+}

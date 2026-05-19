@@ -1,0 +1,8 @@
+{
+  "name": "core-module",
+  "owner": "architect",
+  "description": "Module knowledge subsystem: CRUD, .dna file loading, index management",
+  "keywords": ["module", "knowledge", ".dna", "index"],
+  "dependencies": ["../types", "../utils"],
+  "status": "active"
+}

@@ -1,0 +1,8 @@
+{
+  "name": "cli-commands",
+  "owner": "architect",
+  "description": "Command handlers: one file per CLI command, each receiving AgenticOsInstance and rendering results to terminal",
+  "keywords": ["commands", "handlers", "repl", "slash-commands", "cli"],
+  "dependencies": ["packages/core", "packages/cli/src/tui"],
+  "status": "active"
+}
